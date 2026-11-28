@@ -108,4 +108,4 @@ export const HarmonizedChartWidget = withFisioHarmonization(LegacyChartWidget, {
    - **Doctor Physi (Masculino):** Barítono cálido, empático y pausado (`playbackRate: 0.93`, modulación de pitch).
    - **Doctora Physi (Femenina):** Tono brillante, claro y motivador (`playbackRate: 1.03`).
 4. **Selector Rápido Multi-Proveedor (`QuickVoiceSelector`):**
-   Accesible tanto en `AIAssistantPage` como en `PhysiGuide`, permitiendo alternar entre el motor neuronal gratuito de baja latencia, Fish Audio Pro con clave propia, y la síntesis offline de emergencia.
+   Accesible tanto en `AIAssistantPage` como en `PhysiGuide`, permitiendo alternar entre ElevenLabs (voz Eric configurada en el servidor), el motor neuronal gratuito de baja latencia, y la síntesis offline de emergencia.

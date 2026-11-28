@@ -9,6 +9,15 @@ function hashPassword(password) {
   return crypto.createHash('sha256').update(password + SALT).digest('hex');
 }
 
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -34,8 +43,18 @@ export default async function handler(req, res) {
       return res.status(400).json({ success: false, error: 'Código o token de recuperación requerido' });
     }
 
-    if (!newPassword || newPassword.length < 6) {
-      return res.status(400).json({ success: false, error: 'La nueva contraseña debe tener al menos 6 caracteres' });
+    if (
+      typeof newPassword !== 'string' ||
+      newPassword.length < 8 ||
+      newPassword.length > 128 ||
+      !/[A-Z]/.test(newPassword) ||
+      !/[0-9]/.test(newPassword) ||
+      !/[^A-Za-z0-9]/.test(newPassword)
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: 'La nueva contraseña debe tener entre 8 y 128 caracteres e incluir al menos una mayúscula, un número y un carácter especial',
+      });
     }
 
     const supabaseUrl = getCleanSupabaseUrl();
@@ -173,7 +192,7 @@ export default async function handler(req, res) {
           Contraseña actualizada con éxito
         </h2>
         <p style="margin: 0 0 16px 0; font-size: 14px; line-height: 1.6; color: #475569;">
-          Hola, <strong>${profile.full_name || cleanEmail}</strong>. Te confirmamos que la contraseña de tu cuenta de FisioMirror ha sido modificada satisfactoriamente.
+          Hola, <strong>${escapeHtml(profile.full_name || cleanEmail)}</strong>. Te confirmamos que la contraseña de tu cuenta de FisioMirror ha sido modificada satisfactoriamente.
         </p>
         <p style="margin: 0 0 20px 0; font-size: 13px; line-height: 1.6; color: #64748b;">
           Fecha y hora de actualización: <strong>${new Date().toLocaleString('es-ES', { timeZone: 'UTC' })} UTC</strong>

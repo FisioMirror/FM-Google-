@@ -132,25 +132,27 @@ export function HelpGuideButton({ onStartTour }: HelpGuideButtonProps) {
   const location = useLocation();
   const currentSection = resolveSection(location.pathname);
   const [selectedSection, setSelectedSection] = useState<FaqSection>(currentSection);
+  const [activeTab, setActiveTab] = useState<string>('current');
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   // Sync selected section when opened
   const handleOpen = () => {
     setSelectedSection(resolveSection(location.pathname));
+    setActiveTab('current');
     setSearch('');
     setOpen(true);
   };
 
-  const sectionsList: { id: FaqSection; label: string; icon: string }[] = [
-    { id: currentSection, label: 'Módulo Actual', icon: 'location_on' },
-    { id: 'fisioDashboard', label: 'Dashboard Fisio', icon: 'dashboard' },
-    { id: 'patients', label: 'Expediente Pacientes', icon: 'group' },
-    { id: 'fisioExercises', label: 'Catálogo Ejercicios', icon: 'fitness_center' },
-    { id: 'ar', label: 'Espejo AR & Visión', icon: 'view_in_ar' },
-    { id: 'calibration', label: 'Calibración Articular', icon: 'straighten' },
-    { id: 'tools', label: 'Herramientas Clínicas', icon: 'handyman' },
-    { id: 'fisioStats', label: 'Estadísticas & ROM', icon: 'monitoring' },
+  const sectionsList: { tabKey: string; id: FaqSection; label: string; icon: string }[] = [
+    { tabKey: 'current', id: currentSection, label: 'Módulo Actual', icon: 'location_on' },
+    { tabKey: 'fisioDashboard', id: 'fisioDashboard', label: 'Dashboard Fisio', icon: 'dashboard' },
+    { tabKey: 'patients', id: 'patients', label: 'Expediente Pacientes', icon: 'group' },
+    { tabKey: 'fisioExercises', id: 'fisioExercises', label: 'Catálogo Ejercicios', icon: 'fitness_center' },
+    { tabKey: 'ar', id: 'ar', label: 'Espejo AR & Visión', icon: 'view_in_ar' },
+    { tabKey: 'calibration', id: 'calibration', label: 'Calibración Articular', icon: 'straighten' },
+    { tabKey: 'tools', id: 'tools', label: 'Herramientas Clínicas', icon: 'handyman' },
+    { tabKey: 'fisioStats', id: 'fisioStats', label: 'Estadísticas & ROM', icon: 'monitoring' },
   ];
 
   // Recopilar FAQs de la sección seleccionada o filtradas por búsqueda
@@ -253,19 +255,21 @@ export function HelpGuideButton({ onStartTour }: HelpGuideButtonProps) {
               </span>
               {sectionsList.map((sec) => (
                 <button
-                  key={sec.id}
+                  key={sec.tabKey}
+                  type="button"
                   onClick={() => {
+                    setActiveTab(sec.tabKey);
                     setSelectedSection(sec.id);
                     setSearch('');
                   }}
                   className={cn(
                     'flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-left transition-all whitespace-nowrap lg:whitespace-normal',
-                    selectedSection === sec.id && !search
+                    activeTab === sec.tabKey && !search
                       ? 'bg-teal-500/15 text-teal-800 dark:text-teal-200 border border-teal-500/30'
                       : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
                   )}
                 >
-                  <Icon name={sec.icon} size={16} className={selectedSection === sec.id && !search ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400'} />
+                  <Icon name={sec.icon} size={16} className={activeTab === sec.tabKey && !search ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400'} />
                   <span>{sec.label}</span>
                 </button>
               ))}

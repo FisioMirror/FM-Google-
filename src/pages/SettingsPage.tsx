@@ -1,7 +1,7 @@
 import { useState, useEffect, type ReactNode } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { Mail, FileText, Shield, Code2, Palette, Heart, BookOpen, Smartphone, MessageCircle, Phone, Globe } from 'lucide-react';
+import { Mail, FileText, Shield, Code2, Palette, Heart, BookOpen, Smartphone, MessageCircle, Phone, Globe, Eye, EyeOff } from 'lucide-react';
 import { useTheme, FONT_SIZE_LEVELS } from '../context/themeApi';
 import { useAuthStore } from '../stores/authStore';
 import { changeAppLanguage } from '../i18n';
@@ -17,6 +17,7 @@ import { EmailSystemStatusCard } from '../components/ui/EmailSystemStatusCard';
 import { cn } from '../lib/utils';
 import { supabaseUrl } from '../lib/supabase';
 import { setSpiritualModeEnabled, SPIRITUAL_SETTING_KEY } from '../lib/versiculosService';
+import { passwordSchema } from '../lib/validation';
 
 /* ── localStorage helpers ─────────────────────────────────────── */
 function usePersistentBool(key: string, defaultValue: boolean) {
@@ -90,7 +91,7 @@ export function SettingsPage() {
       mode === 'humanized' ? 'Voz Humanizada Activada' : 'Voz del Dispositivo Activada',
       {
         description: mode === 'humanized'
-          ? 'La retroalimentación usará voz natural Fish Audio / Neural con respaldo offline.'
+          ? 'La retroalimentación usará voz natural ElevenLabs (Eric) / Neural con respaldo offline.'
           : 'La retroalimentación usará el sintetizador local offline.',
       }
     );
@@ -119,9 +120,15 @@ export function SettingsPage() {
   const [pwCurrent, setPwCurrent] = useState('');
   const [pwNew, setPwNew] = useState('');
   const [pwConfirm, setPwConfirm] = useState('');
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [showPwCurrent, setShowPwCurrent] = useState(false);
+  const [showPwNew, setShowPwNew] = useState(false);
+  const [showPwConfirm, setShowPwConfirm] = useState(false);
   const [pwLoading, setPwLoading] = useState(false);
 
   const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [showDeletePw, setShowDeletePw] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
   /* ── Apply classes to <html> ────────────────────────────────── */
@@ -165,28 +172,55 @@ export function SettingsPage() {
 
   /* ── Handlers ───────────────────────────────────────────────── */
   const handlePasswordChange = async () => {
-    if (!pwCurrent || !pwNew || !pwConfirm) { toast.warning('Completa todos los campos'); return; }
-    if (pwNew !== pwConfirm) { toast.error('Las contraseñas nuevas no coinciden'); return; }
-    if (pwNew.length < 6) { toast.warning('La nueva contraseña debe tener al menos 6 caracteres'); return; }
+    setPwError(null);
+    if (!pwCurrent || !pwNew || !pwConfirm) {
+      const msg = 'Completa todos los campos';
+      setPwError(msg);
+      toast.warning(msg);
+      return;
+    }
+    const pwRes = passwordSchema.safeParse(pwNew);
+    if (!pwRes.success) {
+      const msg = pwRes.error.issues[0]?.message || 'La nueva contraseña no cumple con la complejidad requerida';
+      setPwError(msg);
+      toast.warning(msg);
+      return;
+    }
+    if (pwNew !== pwConfirm) {
+      const msg = 'Las contraseñas nuevas no coinciden';
+      setPwError(msg);
+      toast.error(msg);
+      return;
+    }
     setPwLoading(true);
     try {
       const result = await useAuthStore.getState().updatePassword(pwCurrent, pwNew);
       if (!result.success) {
-        toast.error(result.error || 'Error al cambiar la contraseña');
+        const msg = result.error || 'Error al cambiar la contraseña';
+        setPwError(msg);
+        toast.error(msg);
         return;
       }
       toast.success('Contraseña actualizada correctamente');
-      setPwCurrent(''); setPwNew(''); setPwConfirm('');
+      setPwCurrent(''); setPwNew(''); setPwConfirm(''); setPwError(null);
       setShowPasswordModal(false);
     } catch {
-      toast.error('Error de conexión al actualizar contraseña');
+      const msg = 'Error de conexión al actualizar contraseña';
+      setPwError(msg);
+      toast.error(msg);
     } finally {
       setPwLoading(false);
     }
   };
 
   const handleDeleteAccount = async () => {
-    if (!deletePassword) { toast.warning('Ingresa tu contraseña para confirmar'); return; }
+    setDeleteError(null);
+    if (!deletePassword) {
+      const msg = 'Ingresa tu contraseña para confirmar';
+      setDeleteError(msg);
+      toast.warning(msg);
+      return;
+    }
     setDeleteLoading(true);
     try {
       const fnUrl = `${supabaseUrl}/functions/v1`;
@@ -195,10 +229,19 @@ export function SettingsPage() {
         body: JSON.stringify({ userId: user?.id, password: deletePassword }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) { toast.error(data.error || 'Error al eliminar la cuenta'); return; }
+      if (!res.ok || !data.success) {
+        const msg = data.error || 'Error al eliminar la cuenta';
+        setDeleteError(msg);
+        toast.error(msg);
+        return;
+      }
       toast.success('Cuenta eliminada correctamente');
       signOut();
-    } catch { toast.error('Error de conexión'); } finally { setDeleteLoading(false); }
+    } catch {
+      const msg = 'Error de conexión';
+      setDeleteError(msg);
+      toast.error(msg);
+    } finally { setDeleteLoading(false); }
   };
 
   /* ══════════════════════════════════════════════════════════════
@@ -209,12 +252,12 @@ export function SettingsPage() {
       {/* Tema claro / oscuro */}
       <GlassPanel className="p-6 rounded-2xl relative overflow-hidden">
         <div className="blob-teal absolute -top-12 -right-12 w-32 h-32 opacity-20 pointer-events-none" />
-        <div className="relative flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className={cn('w-12 h-12 rounded-xl flex items-center justify-center', theme === 'light' ? 'bg-amber-100' : 'bg-slate-800')}>
+        <div className="relative flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className={cn('w-12 h-12 rounded-xl flex items-center justify-center shrink-0', theme === 'light' ? 'bg-amber-100' : 'bg-slate-800')}>
               <Icon name={theme === 'light' ? 'light_mode' : 'dark_mode'} size={24} className={theme === 'light' ? 'text-amber-600' : 'text-slate-300'} />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="font-semibold text-on-surface">{theme === 'light' ? t('settings.lightMode', 'Modo Claro') : t('settings.darkMode', 'Modo Oscuro')}</p>
               <p className="text-sm text-on-surface-variant">{t('settings.theme', 'Cambia entre tema claro y oscuro')}</p>
             </div>
@@ -306,12 +349,12 @@ export function SettingsPage() {
       {/* Glassmorfismo */}
       <GlassPanel className="p-6 rounded-2xl relative overflow-hidden">
         <div className="blob-emerald absolute -top-12 -right-12 w-32 h-32 opacity-20 pointer-events-none" />
-        <div className="relative flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-emerald-500/10 flex items-center justify-center">
+        <div className="relative flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="w-12 h-12 rounded-xl bg-emerald-500/10 flex items-center justify-center shrink-0">
               <Icon name="gradient" size={24} className="icon-accent-emerald" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="font-semibold text-on-surface">{t('settings.glassmorphism', 'Glassmorfismo')}</p>
               <p className="text-sm text-on-surface-variant">{t('settings.glassmorphismDesc', 'Efectos de vidrio esmerilado en las superficies')}</p>
             </div>
@@ -323,12 +366,12 @@ export function SettingsPage() {
       {/* Palabra de Fortaleza & Fe (Inspiración Bíblica) */}
       <GlassPanel className="p-6 rounded-2xl relative overflow-hidden">
         <div className="blob-teal absolute -top-12 -right-12 w-32 h-32 opacity-20 pointer-events-none" />
-        <div className="relative flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-teal-500/10 flex items-center justify-center">
+        <div className="relative flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="w-12 h-12 rounded-xl bg-teal-500/10 flex items-center justify-center shrink-0">
               <BookOpen size={24} className="text-teal-600 dark:text-teal-400" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="font-semibold text-on-surface">{t('settings.wordOfStrength')}</p>
               <p className="text-sm text-on-surface-variant">
                 {t('settings.verseDesc')}
@@ -352,15 +395,15 @@ export function SettingsPage() {
         <div className="blob-blue absolute -top-12 -right-12 w-32 h-32 opacity-20 pointer-events-none" />
         <div className="relative">
           <div className="flex items-center gap-3 mb-4">
-            <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center">
+            <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center shrink-0">
               <Globe size={24} className="text-blue-500" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="font-semibold text-on-surface">{t('settings.language', 'Idioma / Language')}</p>
               <p className="text-sm text-on-surface-variant">{t('settings.languageDesc', 'Selecciona tu idioma preferido para la interfaz')}</p>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
               { code: 'es', label: t('settings.spanish', 'Español'), badge: 'ES' },
               { code: 'en', label: t('settings.english', 'English'), badge: 'EN' },
@@ -468,12 +511,12 @@ export function SettingsPage() {
       ].map((item) => (
         <GlassPanel key={item.key} className="p-6 rounded-2xl relative overflow-hidden">
           <div className={`${item.blob} absolute -top-12 -right-12 w-32 h-32 opacity-20 pointer-events-none`} />
-          <div className="relative flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className={`w-12 h-12 rounded-xl ${item.bg} flex items-center justify-center`}>
+          <div className="relative flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className={`w-12 h-12 rounded-xl ${item.bg} flex items-center justify-center shrink-0`}>
                 <Icon name={item.icon} size={24} className={item.color} />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="font-semibold text-on-surface">{item.title}</p>
                 <p className="text-sm text-on-surface-variant">{item.desc}</p>
               </div>
@@ -483,20 +526,20 @@ export function SettingsPage() {
         </GlassPanel>
       ))}
 
-      {/* ── Motor de Voz de Retroalimentación en Vivo (Fish Audio / Neural / Offline) ── */}
+      {/* ── Motor de Voz de Retroalimentación en Vivo (ElevenLabs Eric / Neural / Offline) ── */}
       <GlassPanel className="p-6 rounded-2xl relative overflow-hidden border border-teal-500/20 bg-surface/80">
         <div className="blob-teal absolute -top-12 -right-12 w-40 h-40 opacity-20 pointer-events-none" />
         <div className="relative space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl bg-teal-500/10 flex items-center justify-center text-teal-600 dark:text-teal-400">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-12 h-12 rounded-xl bg-teal-500/10 flex items-center justify-center text-teal-600 dark:text-teal-400 shrink-0">
                 <Icon name="graphic_eq" size={24} />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <p className="font-semibold text-on-surface">{t('settings.liveTtsEngine')}</p>
                   <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300">
-                    {voiceMode === 'humanized' ? 'Fish Audio IA' : 'Modo Dispositivo'}
+                    {voiceMode === 'humanized' ? 'ElevenLabs · Eric' : 'Modo Dispositivo'}
                   </span>
                 </div>
                 <p className="text-sm text-on-surface-variant">
@@ -511,7 +554,7 @@ export function SettingsPage() {
               type="button"
               onClick={handleTestVoice}
               className={cn(
-                "px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all self-start sm:self-auto",
+                "px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all self-start sm:self-auto shrink-0",
                 testingVoice
                   ? "bg-rose-500 text-white shadow-md animate-pulse"
                   : "bg-teal-600 hover:bg-teal-700 text-white shadow-sm hover:shadow"
@@ -534,7 +577,7 @@ export function SettingsPage() {
               )}
             >
               <div className={cn(
-                "w-4 h-4 rounded-full mt-0.5 border flex items-center justify-center",
+                "w-4 h-4 rounded-full mt-0.5 border flex items-center justify-center shrink-0",
                 voiceMode === 'humanized' ? "border-teal-600 bg-teal-600" : "border-outline"
               )}>
                 {voiceMode === 'humanized' && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
@@ -542,7 +585,7 @@ export function SettingsPage() {
               <div>
                 <p className="text-xs font-bold text-on-surface">{t('settings.neuralVoice')}</p>
                 <p className="text-[11px] text-on-surface-variant leading-relaxed">
-                  Fish Audio S2.1 Pro / Neural en vivo. Máxima empatía y articulación médica fluida.
+                  ElevenLabs (Voz Eric) y Neural en vivo. Máxima empatía y articulación clínica fluida.
                 </p>
               </div>
             </button>
@@ -590,12 +633,12 @@ export function SettingsPage() {
             { icon: 'notifications_active', color: 'text-secondary', bg: 'bg-secondary-container/20', title: 'Notificaciones Push', desc: 'Recibe alertas en tiempo real en tu dispositivo', value: notifPush, onChange: setNotifPush },
             { icon: 'volume_up', color: 'icon-accent-cyan', bg: 'bg-cyan-500/10', title: 'Sonido', desc: 'Reproduce un sonido al recibir notificaciones', value: notifSound, onChange: setNotifSound },
           ].map((item) => (
-            <div key={item.title} className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className={`w-12 h-12 rounded-xl ${item.bg} flex items-center justify-center`}>
+            <div key={item.title} className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className={`w-12 h-12 rounded-xl ${item.bg} flex items-center justify-center shrink-0`}>
                   <Icon name={item.icon} size={22} className={item.color} />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="font-medium text-on-surface">{item.title}</p>
                   <p className="text-sm text-on-surface-variant">{item.desc}</p>
                 </div>
@@ -621,13 +664,13 @@ export function SettingsPage() {
         <div className="relative">
           <h3 className="font-semibold text-on-surface gradient-text-teal mb-4">{t('settings.accountInfo')}</h3>
           <div className="space-y-3">
-            <div className="flex items-center justify-between p-3 rounded-xl bg-surface-container-low/60">
-              <div className="flex items-center gap-2 text-on-surface-variant"><Icon name="alternate_email" size={18} /><span className="text-sm">{t('settings.emailLabel')}</span></div>
-              <span className="font-medium text-on-surface text-sm">{user?.email || '—'}</span>
+            <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-low/60 min-w-0">
+              <div className="flex items-center gap-2 text-on-surface-variant shrink-0"><Icon name="alternate_email" size={18} /><span className="text-sm">{t('settings.emailLabel')}</span></div>
+              <span className="font-medium text-on-surface text-sm truncate min-w-0 text-right">{user?.email || '—'}</span>
             </div>
-            <div className="flex items-center justify-between p-3 rounded-xl bg-surface-container-low/60">
-              <div className="flex items-center gap-2 text-on-surface-variant"><Icon name="badge" size={18} /><span className="text-sm">{t('settings.roleLabel')}</span></div>
-              <span className="font-medium text-on-surface text-sm capitalize">{user?.role || '—'}</span>
+            <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-container-low/60 min-w-0">
+              <div className="flex items-center gap-2 text-on-surface-variant shrink-0"><Icon name="badge" size={18} /><span className="text-sm">{t('settings.roleLabel')}</span></div>
+              <span className="font-medium text-on-surface text-sm capitalize truncate min-w-0 text-right">{user?.role || '—'}</span>
             </div>
           </div>
         </div>
@@ -639,7 +682,7 @@ export function SettingsPage() {
         <div className="relative">
           <h3 className="font-semibold text-on-surface gradient-text-blue mb-4">{t('tr.seguridad')}</h3>
           <button
-            onClick={() => setShowPasswordModal(true)}
+            onClick={() => { setPwError(null); setShowPasswordModal(true); }}
             className="premium-btn w-full bg-primary text-on-primary py-3 rounded-xl font-semibold flex items-center justify-center gap-2"
           >
             <Icon name="lock_reset" size={20} />{t('settings.changePassword')}</button>
@@ -654,7 +697,7 @@ export function SettingsPage() {
           <p className="text-sm text-on-surface-variant mb-4">{t('settings.dangerHint')}</p>
           <div className="space-y-3">
             <button
-              onClick={() => setShowDeleteModal(true)}
+              onClick={() => { setDeleteError(null); setShowDeleteModal(true); }}
               className="premium-btn w-full bg-error/10 text-error py-3 rounded-xl font-semibold flex items-center justify-center gap-2 hover:bg-error/20 transition-colors border border-error/20"
             >
               <Icon name="delete_forever" size={20} />{t('tr.eliminar_cuenta')}</button>
@@ -910,38 +953,80 @@ export function SettingsPage() {
           >
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-surface rounded-2xl p-6 w-full max-w-md shadow-2xl border border-outline-variant/20"
+              className="bg-surface rounded-2xl p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto shadow-2xl border border-outline-variant/20"
               onClick={(e) => e.stopPropagation()}
             >
               <h3 className="text-lg font-bold text-on-surface mb-4">{t('settings.changePassword')}</h3>
+              {pwError && (
+                <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-900/25 border border-red-200 dark:border-red-800/40 text-xs font-medium text-red-600 dark:text-red-300">
+                  {pwError}
+                </div>
+              )}
               <div className="space-y-4">
                 <div>
                   <label className="text-sm font-medium text-on-surface-variant mb-1 block">{t('settings.currentPassword')}</label>
-                  <input
-                    type="password" value={pwCurrent} onChange={(e) => setPwCurrent(e.target.value)}
-                    className="w-full px-4 py-3 rounded-xl bg-surface-container-low border border-outline-variant/30 text-on-surface focus:outline-none focus:border-primary transition-colors"
-                    placeholder="••••••••"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showPwCurrent ? 'text' : 'password'}
+                      value={pwCurrent}
+                      onChange={(e) => { setPwCurrent(e.target.value); if (pwError) setPwError(null); }}
+                      className="w-full px-4 py-3 pr-11 rounded-xl bg-surface-container-low border border-outline-variant/30 text-on-surface focus:outline-none focus:border-primary transition-colors"
+                      placeholder="••••••••"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwCurrent(!showPwCurrent)}
+                      aria-label={showPwCurrent ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface p-1"
+                    >
+                      {showPwCurrent ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="text-sm font-medium text-on-surface-variant mb-1 block">{t('settings.newPassword')}</label>
-                  <input
-                    type="password" value={pwNew} onChange={(e) => setPwNew(e.target.value)}
-                    className="w-full px-4 py-3 rounded-xl bg-surface-container-low border border-outline-variant/30 text-on-surface focus:outline-none focus:border-primary transition-colors"
-                    placeholder={t('settings.minChars')}
-                  />
+                  <div className="relative">
+                    <input
+                      type={showPwNew ? 'text' : 'password'}
+                      value={pwNew}
+                      onChange={(e) => { setPwNew(e.target.value); if (pwError) setPwError(null); }}
+                      className="w-full px-4 py-3 pr-11 rounded-xl bg-surface-container-low border border-outline-variant/30 text-on-surface focus:outline-none focus:border-primary transition-colors"
+                      placeholder={t('settings.minChars')}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwNew(!showPwNew)}
+                      aria-label={showPwNew ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface p-1"
+                    >
+                      {showPwNew ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-on-surface-variant mt-1">Mín. 8 caracteres, mayúscula, número y carácter especial</p>
                 </div>
                 <div>
                   <label className="text-sm font-medium text-on-surface-variant mb-1 block">{t('settings.confirmNewPassword')}</label>
-                  <input
-                    type="password" value={pwConfirm} onChange={(e) => setPwConfirm(e.target.value)}
-                    className="w-full px-4 py-3 rounded-xl bg-surface-container-low border border-outline-variant/30 text-on-surface focus:outline-none focus:border-primary transition-colors"
-                    placeholder="••••••••"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showPwConfirm ? 'text' : 'password'}
+                      value={pwConfirm}
+                      onChange={(e) => { setPwConfirm(e.target.value); if (pwError) setPwError(null); }}
+                      className="w-full px-4 py-3 pr-11 rounded-xl bg-surface-container-low border border-outline-variant/30 text-on-surface focus:outline-none focus:border-primary transition-colors"
+                      placeholder="••••••••"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwConfirm(!showPwConfirm)}
+                      aria-label={showPwConfirm ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface p-1"
+                    >
+                      {showPwConfirm ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
                 </div>
               </div>
               <div className="flex gap-3 mt-6">
-                <button onClick={() => setShowPasswordModal(false)} className="flex-1 py-3 rounded-xl bg-surface-container-low text-on-surface-variant font-semibold hover:bg-surface-container-high transition-colors">{t('settings.cancel')}</button>
+                <button onClick={() => { setShowPasswordModal(false); setPwError(null); }} className="flex-1 py-3 rounded-xl bg-surface-container-low text-on-surface-variant font-semibold hover:bg-surface-container-high transition-colors">{t('settings.cancel')}</button>
                 <button onClick={handlePasswordChange} disabled={pwLoading} className="flex-1 py-3 rounded-xl bg-primary text-on-primary font-semibold hover:bg-primary/90 transition-colors disabled:opacity-50">{pwLoading ? 'Guardando...' : 'Guardar'}</button>
               </div>
             </motion.div>
@@ -955,15 +1040,15 @@ export function SettingsPage() {
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-            onClick={() => setShowDeleteModal(false)}
+            onClick={() => { setShowDeleteModal(false); setDeleteError(null); }}
           >
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-surface rounded-2xl p-6 w-full max-w-md shadow-2xl border border-error/20"
+              className="bg-surface rounded-2xl p-6 w-full max-w-md max-h-[90dvh] overflow-y-auto shadow-2xl border border-error/20"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-12 h-12 rounded-xl bg-error/10 flex items-center justify-center">
+                <div className="w-12 h-12 rounded-xl bg-error/10 flex items-center justify-center shrink-0">
                   <Icon name="warning" size={24} className="text-error" />
                 </div>
                 <div>
@@ -972,16 +1057,33 @@ export function SettingsPage() {
                 </div>
               </div>
               <p className="text-sm text-on-surface-variant mb-4">{t('settings.deleteWarning')}</p>
+              {deleteError && (
+                <div className="mb-3 p-3 rounded-xl bg-red-50 dark:bg-red-900/25 border border-red-200 dark:border-red-800/40 text-xs font-medium text-red-600 dark:text-red-300">
+                  {deleteError}
+                </div>
+              )}
               <div>
                 <label className="text-sm font-medium text-on-surface-variant mb-1 block">{t('settings.confirmWithPassword')}</label>
-                <input
-                  type="password" value={deletePassword} onChange={(e) => setDeletePassword(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl bg-surface-container-low border border-outline-variant/30 text-on-surface focus:outline-none focus:border-error transition-colors"
-                  placeholder="••••••••"
-                />
+                <div className="relative">
+                  <input
+                    type={showDeletePw ? 'text' : 'password'}
+                    value={deletePassword}
+                    onChange={(e) => { setDeletePassword(e.target.value); if (deleteError) setDeleteError(null); }}
+                    className="w-full px-4 py-3 pr-11 rounded-xl bg-surface-container-low border border-outline-variant/30 text-on-surface focus:outline-none focus:border-error transition-colors"
+                    placeholder="••••••••"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowDeletePw(!showDeletePw)}
+                    aria-label={showDeletePw ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface p-1"
+                  >
+                    {showDeletePw ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
               </div>
               <div className="flex gap-3 mt-6">
-                <button onClick={() => setShowDeleteModal(false)} className="flex-1 py-3 rounded-xl bg-surface-container-low text-on-surface-variant font-semibold hover:bg-surface-container-high transition-colors">{t('settings.cancel')}</button>
+                <button onClick={() => { setShowDeleteModal(false); setDeleteError(null); }} className="flex-1 py-3 rounded-xl bg-surface-container-low text-on-surface-variant font-semibold hover:bg-surface-container-high transition-colors">{t('settings.cancel')}</button>
                 <button onClick={handleDeleteAccount} disabled={deleteLoading} className="flex-1 py-3 rounded-xl bg-error text-white font-semibold hover:bg-error/90 transition-colors disabled:opacity-50">{deleteLoading ? t('settings.deletingAccount') : t('settings.deleteConfirmBtn')}</button>
               </div>
             </motion.div>

@@ -29,7 +29,7 @@ export function InstallModal() {
   const handleInstall = async () => {
     if (!isInstallable) {
       closeModal();
-      setToast('Abrí el menú del navegador y tocá "Agregar a pantalla principal" o "Instalar app".');
+      setToast('Abre el menú del navegador y toca "Agregar a pantalla principal" o "Instalar app".');
       setShowToast(true);
       setTimeout(() => setShowToast(false), 5000);
       return;
@@ -80,7 +80,7 @@ export function InstallModal() {
                 </div>
 
                 <h2 className="text-xl font-bold text-primary-800 dark:text-slate-100">
-                  Instalá FisioMirror
+                  Instala FisioMirror
                 </h2>
                 <p className="mt-1 text-sm text-primary-500 dark:text-slate-400 font-medium">
                   Tele-rehabilitación inteligente
@@ -91,7 +91,7 @@ export function InstallModal() {
               <div className="px-6 pb-2">
                 <p className="text-sm text-primary-600 dark:text-slate-300 text-center leading-relaxed">
                   FisioMirror te permite hacer ejercicios de tele-rehabilitación guiados por IA.
-                  Instalala en tu dispositivo para acceder más rápido, incluso sin conexión.
+                  Instálala en tu dispositivo para acceder más rápido, incluso sin conexión.
                 </p>
 
                 <div className="mt-4 flex flex-col gap-2">

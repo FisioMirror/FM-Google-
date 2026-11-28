@@ -391,8 +391,8 @@ export function OCRScannerPage() {
             alergias: extractedData.alergias || null,
             enfermedades_cronicas: extractedData.enfermedades_cronicas || null,
             lesiones_previas: extractedData.lesiones_previas || null,
-            estatura_cm: extractedData.estatura_cm ? Math.min(250, Math.max(40, parseInt(extractedData.estatura_cm, 10))) : null,
-            peso_kg: extractedData.peso_kg ? Math.min(300, Math.max(2, parseFloat(extractedData.peso_kg))) : null,
+            estatura_cm: (() => { const n = parseInt(extractedData.estatura_cm, 10); return Number.isFinite(n) ? Math.min(250, Math.max(40, n)) : null; })(),
+            peso_kg: (() => { const n = parseFloat(extractedData.peso_kg); return Number.isFinite(n) ? Math.min(300, Math.max(2, n)) : null; })(),
             extremidad_afectada: extractedData.extremidad_afectada || null,
             rom_objetivo: extractedData.rom_objetivo || null,
             frecuencia_sesiones: extractedData.frecuencia_sesiones || null,
@@ -548,13 +548,14 @@ export function OCRScannerPage() {
 
   const updateField = (field: keyof ExtractedData, value: any) => {
     setExtractedData((prev) => ({ ...prev, [field]: value }));
-    if (validationErrors[field]) {
-      setValidationErrors((prev) => {
-        const copy = { ...prev };
-        delete copy[field];
-        return copy;
-      });
-    }
+    const camel = String(field).replace(/_([a-z])/g, (_, l: string) => l.toUpperCase());
+    setValidationErrors((prev) => {
+      if (!prev[field] && !prev[camel]) return prev;
+      const copy = { ...prev };
+      delete copy[field];
+      delete copy[camel];
+      return copy;
+    });
   };
 
   const handleConfirmAndProceedToStep3 = () => {
@@ -1256,12 +1257,12 @@ export function OCRScannerPage() {
                   <p className="text-body-lg text-secondary">{t('ocr.routineConfigDesc')}</p>
                 </div>
                 <div className="glass-panel p-4 rounded-2xl card-glow-hover">
-                  <div className="flex gap-3 mb-4">
+                  <div className="flex flex-col sm:flex-row gap-3 mb-4">
                     <div className="relative flex-1">
                       <Icon name="search" size={20} className="absolute left-3 top-1/2 -translate-y-1/2 text-outline" />
                       <input value={prescriptionSearch} onChange={(e) => setPrescriptionSearch(e.target.value)} placeholder={t('ocr.searchExercisesPh')} className="w-full pl-10 pr-4 py-3 rounded-xl border-none glass-teal border border-outline-variant/20 outline-none" />
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       {['Todos', 'Movilidad', 'Fuerza'].map((f) => (
                         <button key={f} onClick={() => setPrescriptionFilter(f)} className={`px-4 py-3 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${prescriptionFilter === f ? 'bg-primary text-on-primary' : 'bg-surface-variant/30 text-on-surface-variant hover:bg-surface-variant/50'}`}>{f}</button>
                       ))}
@@ -1275,7 +1276,20 @@ export function OCRScannerPage() {
                       </div>
                     ) : (
                       exercises
-                        .filter((ex) => ex.nombre.toLowerCase().includes(prescriptionSearch.toLowerCase()))
+                        .filter((ex) => {
+                          const matchesSearch = ex.nombre.toLowerCase().includes(prescriptionSearch.toLowerCase());
+                          if (!matchesSearch) return false;
+                          if (prescriptionFilter === 'Todos') return true;
+                          const cat = (ex.categoria || '').toLowerCase();
+                          const text = `${ex.nombre} ${ex.descripcion || ''}`.toLowerCase();
+                          if (prescriptionFilter === 'Movilidad') {
+                            return cat.includes('movilidad') || /movili|flex|extensi|dorsi|cervical|rango/.test(text);
+                          }
+                          if (prescriptionFilter === 'Fuerza') {
+                            return cat.includes('fuerza') || /fuerza|fortalec|potencia|resist|puente|abduc|rotaci/.test(text);
+                          }
+                          return true;
+                        })
                         .map((ex, i) => (
                       <div key={ex.id || i} className={`glass-panel rounded-[2rem] overflow-hidden group transition-all card-glow-hover ${i < 2 ? 'border-2 border-primary/20 relative' : ''}`}>
                         {i < 2 && <div className="absolute top-3 right-3 z-10 px-3 py-1 rounded-full bg-primary text-on-primary text-[10px] font-bold uppercase tracking-widest flex items-center gap-1 shadow-lg"><Icon name="auto_awesome" size={12} /> IA Recomendado</div>}

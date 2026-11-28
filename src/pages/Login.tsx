@@ -15,7 +15,7 @@ import { AuroraText } from '../components/ui/AuroraText';
 import { useTranslation } from 'react-i18next';
 import { LanguageSelector } from '../components/ui/LanguageSelector';
 import { useAuthValidation, createPatientLoginData, createPatientRegisterData, createFisioLoginData, createFisioRegisterData } from '../hooks/useAuthValidation';
-import { PLACEHOLDERS } from '../lib/validation';
+import { emailSchema, PLACEHOLDERS } from '../lib/validation';
 
 type AuthMode = 'login' | 'register';
 type LoginRole = 'paciente' | 'fisioterapeuta';
@@ -313,6 +313,7 @@ export function Login() {
   const [showSuccess, setShowSuccess] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
+  const [resetEmailError, setResetEmailError] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
@@ -663,6 +664,8 @@ export function Login() {
   const fillFisioDemo = () => {
     switchRole('fisioterapeuta');
     setMode('login');
+    setFormErrors({});
+    clearError();
     setEmail('fisio@demo.com');
     setPassword('demo1234');
     setTurnstileToken('demo-token-bypass');
@@ -671,6 +674,8 @@ export function Login() {
   const fillPacienteDemo = () => {
     switchRole('paciente');
     setMode('login');
+    setFormErrors({});
+    clearError();
     setEmail('paciente@demo.com');
     setPassword('demo1234');
     setTurnstileToken('demo-token-bypass');
@@ -681,6 +686,9 @@ export function Login() {
     if (val && !especialidadesSel.includes(val)) {
       setEspecialidadesSel([...especialidadesSel, val]);
       setEspecialidadInput('');
+      if (formErrors.especialidades) {
+        setFormErrors((prev) => ({ ...prev, especialidades: '' }));
+      }
     }
   };
 
@@ -690,11 +698,15 @@ export function Login() {
 
 
   const handleResetPassword = async () => {
-    const cleanEmail = resetEmail.trim().toLowerCase();
-    if (!cleanEmail) {
-      toast.error(t('auth.errEmail'));
+    const emailValidation = emailSchema.safeParse(resetEmail.trim());
+    if (!emailValidation.success) {
+      const msg = emailValidation.error.issues[0]?.message || t('auth.errEmail');
+      setResetEmailError(msg);
+      toast.error(msg);
       return;
     }
+    setResetEmailError('');
+    const cleanEmail = emailValidation.data;
     setResetLoading(true);
     try {
       // 1. Enviar código y enlace de restablecimiento vía API directa (SMTP + Supabase)
@@ -711,6 +723,7 @@ export function Login() {
         });
         setShowResetModal(false);
         setResetEmail('');
+        setResetEmailError('');
         navigate(`/reset-password?email=${encodeURIComponent(cleanEmail)}`);
       } else {
         // Fallback supabase directo
@@ -724,12 +737,14 @@ export function Login() {
         toast.success(t('auth.resetGeneric'));
         setShowResetModal(false);
         setResetEmail('');
+        setResetEmailError('');
         navigate(`/reset-password?email=${encodeURIComponent(cleanEmail)}`);
       }
     } catch {
       toast.success(t('auth.resetGeneric'));
       setShowResetModal(false);
       setResetEmail('');
+      setResetEmailError('');
       navigate(`/reset-password?email=${encodeURIComponent(cleanEmail)}`);
     } finally {
       setResetLoading(false);
@@ -955,7 +970,7 @@ export function Login() {
           )}
 
           {/* Form Flows */}
-          <form onSubmit={handleSubmit} className="relative overflow-hidden min-h-[260px] space-y-4">
+          <form noValidate onSubmit={handleSubmit} className="relative overflow-hidden min-h-[260px] space-y-4">
             <AnimatePresence mode="wait">
               {/* ─────────────────────────────────────────────────────────────
                   1. PACIENTE — INICIAR SESIÓN (EMAIL Y CONTRASEÑA)
@@ -1529,21 +1544,31 @@ export function Login() {
                             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                               {t('auth.password')} <span className="text-red-500">*</span>
                             </label>
-                            <input
-                              type={showPassword ? 'text' : 'password'}
-                              value={password}
-                              onChange={(e) => {
-                                setPassword(e.target.value);
-                                if (formErrors.password) setFormErrors((prev) => ({ ...prev, password: '' }));
-                              }}
-                              placeholder={PLACEHOLDERS.password}
-                              className={cn(
-                                'w-full rounded-xl border bg-white/80 dark:bg-slate-800/80 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none transition-colors',
-                                formErrors.password
-                                  ? 'border-red-500 focus:ring-2 focus:ring-red-400/20'
-                                  : 'border-slate-200 dark:border-slate-700 focus:border-[#00504d] focus:ring-2 focus:ring-[#00504d]/20'
-                              )}
-                            />
+                            <div className="relative">
+                              <input
+                                type={showPassword ? 'text' : 'password'}
+                                value={password}
+                                onChange={(e) => {
+                                  setPassword(e.target.value);
+                                  if (formErrors.password) setFormErrors((prev) => ({ ...prev, password: '' }));
+                                }}
+                                placeholder={PLACEHOLDERS.password}
+                                className={cn(
+                                  'w-full rounded-xl border bg-white/80 dark:bg-slate-800/80 pl-3.5 pr-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none transition-colors',
+                                  formErrors.password
+                                    ? 'border-red-500 focus:ring-2 focus:ring-red-400/20'
+                                    : 'border-slate-200 dark:border-slate-700 focus:border-[#00504d] focus:ring-2 focus:ring-[#00504d]/20'
+                                )}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowPassword(!showPassword)}
+                                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                              >
+                                <Icon name={showPassword ? 'visibility_off' : 'visibility'} size={17} />
+                              </button>
+                            </div>
                             {formErrors.password && (
                               <p className="text-[11px] text-red-500 font-semibold mt-1 flex items-center gap-1">
                                 <Icon name="error" size={13} />
@@ -1555,21 +1580,31 @@ export function Login() {
                             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                               {t('auth.confirmPassword')} <span className="text-red-500">*</span>
                             </label>
-                            <input
-                              type={showPassword ? 'text' : 'password'}
-                              value={confirmPassword}
-                              onChange={(e) => {
-                                setConfirmPassword(e.target.value);
-                                if (formErrors.confirmPassword) setFormErrors((prev) => ({ ...prev, confirmPassword: '' }));
-                              }}
-                              placeholder={PLACEHOLDERS.confirmPassword}
-                              className={cn(
-                                'w-full rounded-xl border bg-white/80 dark:bg-slate-800/80 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none transition-colors',
-                                formErrors.confirmPassword || (confirmPassword && password !== confirmPassword)
-                                  ? 'border-red-500 focus:ring-2 focus:ring-red-400/20'
-                                  : 'border-slate-200 dark:border-slate-700 focus:border-[#00504d] focus:ring-2 focus:ring-[#00504d]/20'
-                              )}
-                            />
+                            <div className="relative">
+                              <input
+                                type={showPassword ? 'text' : 'password'}
+                                value={confirmPassword}
+                                onChange={(e) => {
+                                  setConfirmPassword(e.target.value);
+                                  if (formErrors.confirmPassword) setFormErrors((prev) => ({ ...prev, confirmPassword: '' }));
+                                }}
+                                placeholder={PLACEHOLDERS.confirmPassword}
+                                className={cn(
+                                  'w-full rounded-xl border bg-white/80 dark:bg-slate-800/80 pl-3.5 pr-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none transition-colors',
+                                  formErrors.confirmPassword || (confirmPassword && password !== confirmPassword)
+                                    ? 'border-red-500 focus:ring-2 focus:ring-red-400/20'
+                                    : 'border-slate-200 dark:border-slate-700 focus:border-[#00504d] focus:ring-2 focus:ring-[#00504d]/20'
+                                )}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowPassword(!showPassword)}
+                                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                              >
+                                <Icon name={showPassword ? 'visibility_off' : 'visibility'} size={17} />
+                              </button>
+                            </div>
                             {formErrors.confirmPassword && (
                               <p className="text-[11px] text-red-500 font-semibold mt-1 flex items-center gap-1">
                                 <Icon name="error" size={13} />
@@ -1658,7 +1693,12 @@ export function Login() {
                                 if (formErrors.universidad) setFormErrors((prev) => ({ ...prev, universidad: '' }));
                               }}
                               placeholder={PLACEHOLDERS.universidad}
-                              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800/80 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-[#00504d] focus:ring-2 focus:ring-[#00504d]/20"
+                              className={cn(
+                                'w-full rounded-xl border bg-white/80 dark:bg-slate-800/80 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none transition-colors',
+                                formErrors.universidad
+                                  ? 'border-red-500 focus:ring-2 focus:ring-red-400/20'
+                                  : 'border-slate-200 dark:border-slate-700 focus:border-[#00504d] focus:ring-2 focus:ring-[#00504d]/20'
+                              )}
                             />
                             {formErrors.universidad && (
                               <p className="text-[11px] text-red-500 font-semibold mt-1 flex items-center gap-1">
@@ -1678,7 +1718,12 @@ export function Login() {
                                 if (formErrors.colegiadoId) setFormErrors((prev) => ({ ...prev, colegiadoId: '' }));
                               }}
                               placeholder={PLACEHOLDERS.colegiadoId}
-                              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800/80 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-[#00504d] focus:ring-2 focus:ring-[#00504d]/20"
+                              className={cn(
+                                'w-full rounded-xl border bg-white/80 dark:bg-slate-800/80 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 outline-none transition-colors',
+                                formErrors.colegiadoId
+                                  ? 'border-red-500 focus:ring-2 focus:ring-red-400/20'
+                                  : 'border-slate-200 dark:border-slate-700 focus:border-[#00504d] focus:ring-2 focus:ring-[#00504d]/20'
+                              )}
                             />
                             {formErrors.colegiadoId && (
                               <p className="text-[11px] text-red-500 font-semibold mt-1 flex items-center gap-1">
@@ -1709,9 +1754,12 @@ export function Login() {
 
                         <div>
                           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                            {t('auth.specialties')}
+                            {t('auth.specialties')} <span className="text-red-500">*</span>
                           </label>
-                          <div className="flex flex-wrap gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800/80 min-h-[46px] items-center">
+                          <div className={cn(
+                            'flex flex-wrap gap-2 p-2.5 rounded-xl border bg-white/80 dark:bg-slate-800/80 min-h-[46px] items-center transition-colors',
+                            formErrors.especialidades ? 'border-red-500 focus-within:ring-2 focus-within:ring-red-400/20' : 'border-slate-200 dark:border-slate-700'
+                          )}>
                             {especialidadesSel.map((esp) => (
                               <span
                                 key={esp}
@@ -1733,6 +1781,7 @@ export function Login() {
                                 onChange={(e) => {
                                   if (e.target.value && !especialidadesSel.includes(e.target.value)) {
                                     setEspecialidadesSel([...especialidadesSel, e.target.value]);
+                                    if (formErrors.especialidades) setFormErrors((prev) => ({ ...prev, especialidades: '' }));
                                   }
                                 }}
                                 className="bg-transparent text-xs text-slate-700 dark:text-slate-300 outline-none cursor-pointer"
@@ -1760,6 +1809,12 @@ export function Login() {
                               className="bg-transparent text-xs text-slate-900 dark:text-slate-100 flex-grow min-w-[100px] outline-none"
                             />
                           </div>
+                          {formErrors.especialidades && (
+                            <p className="text-[11px] text-red-500 font-semibold mt-1 flex items-center gap-1">
+                              <Icon name="error" size={13} />
+                              {formErrors.especialidades}
+                            </p>
+                          )}
                         </div>
                       </motion.div>
                     ) : (
@@ -1833,8 +1888,40 @@ export function Login() {
 
                           <button
                             type="button"
-                            disabled={loading || uploading}
+                            disabled={loading || uploading || cooldown > 0}
                             onClick={async () => {
+                              if (!turnstileToken) {
+                                toast.error(t('auth.errTurnstile'));
+                                return;
+                              }
+                              try {
+                                const cfRes = await fetch('/api/verify-turnstile', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ token: turnstileToken }),
+                                });
+                                const cfData = await cfRes.json();
+                                if (!cfRes.ok || !cfData.success) {
+                                  turnstileRef.current?.reset();
+                                  setTurnstileToken(null);
+                                  toast.error(t('auth.errTurnstileRetry'));
+                                  return;
+                                }
+                              } catch {
+                                // Safe fallback for offline preview
+                              }
+
+                              const registerData = createFisioRegisterData(
+                                fullName, email, password, confirmPassword, cedula, telefono,
+                                universidad, colegiadoId, anioEgreso, especialidadesSel, null, turnstileToken
+                              );
+                              const validation = validateFisioRegister(registerData);
+                              if (!validation.success) {
+                                setFormErrors(validation.errors);
+                                toast.error(Object.values(validation.errors)[0] || 'Completa los campos requeridos');
+                                return;
+                              }
+                              setFormErrors({});
                               setCredencialFile(null);
                               setCredencialPreview(null);
                               const ok = await signUpFisio(email, password, fullName, {
@@ -2065,7 +2152,7 @@ export function Login() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
-            onClick={() => setShowResetModal(false)}
+            onClick={() => { setShowResetModal(false); setResetEmailError(''); }}
           >
             <motion.div
               initial={{ scale: 0.92, opacity: 0 }}
@@ -2082,25 +2169,35 @@ export function Login() {
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-400 text-center mb-5 leading-relaxed">{t('auth.resetDesc')}</p>
 
-              <div className="relative mb-4">
-                <Icon
-                  name="alternate_email"
-                  size={18}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-                />
-                <input
-                  type="email"
-                  value={resetEmail}
-                  onChange={(e) => setResetEmail(e.target.value)}
-                  placeholder={t('auth.email')}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl text-sm border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 outline-none focus:border-[#00504d] focus:ring-2 focus:ring-[#00504d]/20"
-                />
+              <div className="mb-4">
+                <div className="relative">
+                  <Icon
+                    name="alternate_email"
+                    size={18}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    type="email"
+                    value={resetEmail}
+                    onChange={(e) => { setResetEmail(e.target.value); if (resetEmailError) setResetEmailError(''); }}
+                    placeholder={t('auth.email')}
+                    className={cn(
+                      'w-full pl-10 pr-4 py-2.5 rounded-xl text-sm border bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 outline-none',
+                      resetEmailError
+                        ? 'border-red-500 focus:ring-2 focus:ring-red-400/20'
+                        : 'border-slate-200 dark:border-slate-700 focus:border-[#00504d] focus:ring-2 focus:ring-[#00504d]/20'
+                    )}
+                  />
+                </div>
+                {resetEmailError && (
+                  <p className="text-[11px] text-red-500 font-semibold mt-1">{resetEmailError}</p>
+                )}
               </div>
 
               <div className="flex gap-2.5 mb-3">
                 <button
                   type="button"
-                  onClick={() => setShowResetModal(false)}
+                  onClick={() => { setShowResetModal(false); setResetEmailError(''); }}
                   className="flex-1 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00504d]/40 dark:focus-visible:ring-teal-400/50"
                 >{t('tr.cancelar')}</button>
                 <button

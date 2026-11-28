@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Volume2, VolumeX, Copy, Check, Sparkles, Mic, MicOff, Image as ImageIcon, Send } from 'lucide-react';
+import { Volume2, VolumeX, Copy, Check, Sparkles, Mic, MicOff, Image as ImageIcon, Send, RotateCcw } from 'lucide-react';
 import { useAuthStore } from '../stores/authStore';
 import { supabase } from '../lib/supabase';
 import { runAIJob, normalizeBase64, inferMimeType } from '../lib/ai';
@@ -63,17 +63,18 @@ interface ChatMessage {
   timestamp?: string;
 }
 
+const createWelcomeMessage = (): ChatMessage => ({
+  id: '1',
+  role: 'assistant',
+  text: '¡Hola! Soy Physi, tu asistente personal de rehabilitación en FisioMirror. Estoy aquí para acompañar tu recuperación, resolver dudas sobre tus ejercicios asignados y analizar tu progreso. ¿Cómo te sientes hoy?',
+  timestamp: 'Ahora',
+});
+
 export function AIAssistantPage() {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.user);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: '1',
-      role: 'assistant',
-      text: '¡Hola! Soy Physi, tu asistente personal de rehabilitación en FisioMirror. Estoy aquí para acompañar tu recuperación, resolver dudas sobre tus ejercicios asignados y analizar tu progreso. ¿Cómo te sientes hoy?',
-      timestamp: 'Ahora',
-    },
-  ]);
+  const isPatient = user?.role !== 'fisioterapeuta';
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [createWelcomeMessage()]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [images, setImages] = useState<string[]>([]);
@@ -93,10 +94,48 @@ export function AIAssistantPage() {
   const loadConversation = useCallback(async () => {
     if (!user?.id || !isValidUUID(user.id)) return;
     try {
-      const { data } = await supabase
+      const cleanFlagKey = `fisiomirror_patient_chat_cleaned_v1_${user.id}`;
+      const sinceStorageKey = `fisiomirror_patient_chat_since_${user.id}`;
+
+      if (isPatient) {
+        let alreadyCleaned = false;
+        try {
+          alreadyCleaned = localStorage.getItem(cleanFlagKey) === '1';
+        } catch {
+          alreadyCleaned = false;
+        }
+
+        if (!alreadyCleaned) {
+          const nowIso = new Date().toISOString();
+          try {
+            localStorage.setItem(cleanFlagKey, '1');
+            localStorage.setItem(sinceStorageKey, nowIso);
+          } catch {
+            // ignore storage errors
+          }
+          await supabase.from('ai_conversations').delete().eq('user_id', user.id);
+          setMessages([createWelcomeMessage()]);
+          return;
+        }
+      }
+
+      let sinceIso: string | null = null;
+      try {
+        sinceIso = isPatient ? localStorage.getItem(sinceStorageKey) : null;
+      } catch {
+        sinceIso = null;
+      }
+
+      let query = supabase
         .from('ai_conversations')
         .select('role, content, images, created_at')
-        .eq('user_id', user.id)
+        .eq('user_id', user.id);
+
+      if (sinceIso) {
+        query = query.gte('created_at', sinceIso);
+      }
+
+      const { data } = await query
         .order('created_at', { ascending: true })
         .limit(30);
 
@@ -112,16 +151,43 @@ export function AIAssistantPage() {
               : undefined,
           }))
         );
+      } else {
+        setMessages([createWelcomeMessage()]);
       }
     } catch {
       // keep default message
     }
-  }, [user]);
+  }, [user, isPatient]);
 
 
   useEffect(() => {
     loadConversation();
   }, [loadConversation]);
+
+  const handleClearChat = async () => {
+    humanVoice.stop();
+    setCurrentlySpeakingId(null);
+    setInput('');
+    setImages([]);
+    setMessages([createWelcomeMessage()]);
+
+    if (user?.id && isValidUUID(user.id)) {
+      const nowIso = new Date().toISOString();
+      try {
+        localStorage.setItem(`fisiomirror_patient_chat_cleaned_v1_${user.id}`, '1');
+        localStorage.setItem(`fisiomirror_patient_chat_since_${user.id}`, nowIso);
+      } catch {
+        // ignore storage errors
+      }
+      try {
+        await supabase.from('ai_conversations').delete().eq('user_id', user.id);
+      } catch {
+        // ignore network errors; local cutoff still keeps chat clean
+      }
+    }
+
+    toast.success('Chat limpiado');
+  };
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -383,13 +449,13 @@ Pregunta del paciente: ${messageText}`;
   ];
 
   return (
-    <div className="h-full flex flex-col gap-3 sm:gap-4 overflow-hidden min-h-0 pb-2">
+    <div className="flex-1 min-h-[calc(100dvh-10rem)] sm:min-h-[calc(100dvh-10.5rem)] lg:min-h-[calc(100dvh-9rem)] flex flex-col gap-3 pb-2">
       {/* Patient Recovery Context Card */}
-      <div className="p-3 sm:p-4 rounded-3xl bg-surface/80 dark:bg-surface-container-low/70 border border-teal-500/20 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3">
+      <div className="p-2.5 sm:p-3.5 rounded-3xl bg-surface/80 dark:bg-surface-container-low/70 border border-teal-500/20 shadow-xs flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
           <MascotAnimation type="greeting" size="xs" className="breathe-blue shrink-0" />
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
               <h1 className="font-bold text-base text-on-surface">{t('aia.title')}</h1>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/10 text-teal-600 border border-teal-500/20">
                 <span className="size-1.5 rounded-full bg-teal-500 animate-pulse" />
@@ -402,7 +468,7 @@ Pregunta del paciente: ${messageText}`;
           </div>
         </div>
 
-        {/* Voice Persona & Autoplay Controls */}
+        {/* Voice Persona, Autoplay & New Chat Controls */}
         <div className="flex items-center flex-wrap gap-2">
           {/* Quick Voice Selector (Multi-provider & Persona) */}
           <QuickVoiceSelector
@@ -414,6 +480,7 @@ Pregunta del paciente: ${messageText}`;
 
           {/* Voice Autoplay Toggle */}
           <button
+            type="button"
             onClick={() => {
               const nextVal = !autoVoice;
               setAutoVoice(nextVal);
@@ -428,13 +495,24 @@ Pregunta del paciente: ${messageText}`;
             {autoVoice ? <Volume2 className="size-3.5" /> : <VolumeX className="size-3.5" />}
             <span>{autoVoice ? 'Lectura Automática' : 'Lectura Manual'}</span>
           </button>
+
+          {/* Clear / New Chat button */}
+          <button
+            type="button"
+            onClick={handleClearChat}
+            title="Iniciar chat nuevo"
+            className="px-3 py-1.5 rounded-2xl text-xs font-semibold flex items-center gap-1.5 transition-all border bg-surface-container border-outline/15 text-on-surface-variant hover:text-teal-700 dark:hover:text-teal-300 hover:border-teal-500/30 hover:bg-teal-500/10 cursor-pointer"
+          >
+            <RotateCcw className="size-3.5" />
+            <span>Nuevo chat</span>
+          </button>
         </div>
       </div>
 
       {/* Chat messages viewport */}
       <div
         ref={scrollRef}
-        className="glass-panel rounded-3xl p-4 sm:p-6 flex-1 overflow-y-auto space-y-4 card-glow-hover relative section-bg-blue min-h-0"
+        className="glass-panel rounded-3xl p-4 sm:p-6 flex-1 overflow-y-auto space-y-4 card-glow-hover relative section-bg-blue min-h-[440px] sm:min-h-[520px] lg:min-h-[560px]"
       >
         <AnimatePresence initial={false}>
           {messages.map((msg) => (

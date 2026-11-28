@@ -343,43 +343,64 @@ export const fisioRegisterSchema = fisioRegisterStep1Base
     path: ['confirmPassword'],
   });
 
+const emptyToNull = (v: unknown): string | null => {
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    return trimmed === '' ? null : trimmed;
+  }
+  return v === undefined || v === null ? null : String(v);
+};
+
+const toNumberOrNull = (v: unknown): number | null => {
+  if (v === null || v === undefined || typeof v === 'boolean') return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    if (trimmed === '') return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : NaN;
+  }
+  return NaN;
+};
+
 /** Patient Profile Form (22 fields) - Supports both camelCase and snake_case */
 export const patientProfileSchema = z.preprocess((val: any) => {
   if (!val || typeof val !== 'object') return val;
   return {
     ...val,
     fullName: val.fullName ?? val.full_name ?? val.nombre_completo ?? '',
-    documentoIdentidad: val.documentoIdentidad ?? val.documento_identidad ?? null,
-    email: val.email || 'paciente@fisiomirror.app',
-    fechaNacimiento: val.fechaNacimiento ?? val.fecha_nacimiento ?? null,
-    telefono: val.telefono ?? null,
-    tipoSangre: val.tipoSangre ?? val.tipo_sangre ?? null,
-    ocupacion: val.ocupacion ?? null,
-    nivelActividad: val.nivelActividad ?? val.nivel_actividad ?? null,
-    estaturaCm: val.estaturaCm !== undefined && val.estaturaCm !== '' ? Number(val.estaturaCm) : (val.estatura_cm !== undefined && val.estatura_cm !== '' ? Number(val.estatura_cm) : null),
-    pesoKg: val.pesoKg !== undefined && val.pesoKg !== '' ? Number(val.pesoKg) : (val.peso_kg !== undefined && val.peso_kg !== '' ? Number(val.peso_kg) : null),
+    documentoIdentidad: emptyToNull(val.documentoIdentidad ?? val.documento_identidad),
+    email: emptyToNull(val.email) ?? 'paciente@fisiomirror.app',
+    fechaNacimiento: emptyToNull(val.fechaNacimiento ?? val.fecha_nacimiento),
+    telefono: emptyToNull(val.telefono),
+    tipoSangre: emptyToNull(val.tipoSangre ?? val.tipo_sangre),
+    ocupacion: emptyToNull(val.ocupacion),
+    nivelActividad: emptyToNull(val.nivelActividad ?? val.nivel_actividad),
+    estaturaCm: toNumberOrNull(val.estaturaCm ?? val.estatura_cm),
+    pesoKg: toNumberOrNull(val.pesoKg ?? val.peso_kg),
     esMenorEdad: val.esMenorEdad ?? val.es_menor_edad ?? false,
-    diagnostico: val.diagnostico ?? null,
-    patologia: val.patologia ?? null,
-    diagnosticoSecundario: val.diagnosticoSecundario ?? val.diagnostico_secundario ?? null,
-    medicamentosActuales: val.medicamentosActuales ?? val.medicamentos_actuales ?? null,
-    alergias: val.alergias ?? null,
-    enfermedadesCronicas: val.enfermedadesCronicas ?? val.enfermedades_cronicas ?? null,
-    lesionesPrevias: val.lesionesPrevias ?? val.lesiones_previas ?? null,
-    extremidadAfectada: val.extremidadAfectada ?? val.extremidad_afectada ?? null,
-    romObjetivo: val.romObjetivo !== undefined && val.romObjetivo !== '' ? Number(val.romObjetivo) : (val.rom_objetivo !== undefined && val.rom_objetivo !== '' ? Number(val.rom_objetivo) : null),
-    frecuenciaSesiones: val.frecuenciaSesiones !== undefined && val.frecuenciaSesiones !== '' ? Number(val.frecuenciaSesiones) : (val.frecuencia_sesiones !== undefined && val.frecuencia_sesiones !== '' ? Number(val.frecuencia_sesiones) : null),
-    medicoRemitente: val.medicoRemitente ?? val.medico_remitente ?? null,
-    contactoEmergenciaNombre: val.contactoEmergenciaNombre ?? val.contacto_emergencia_nombre ?? null,
-    contactoEmergenciaTelefono: val.contactoEmergenciaTelefono ?? val.contacto_emergencia_telefono ?? null,
-    tutorNombre: val.tutorNombre ?? val.tutor_nombre ?? null,
-    tutorTelefono: val.tutorTelefono ?? val.tutor_telefono ?? null,
-    tutorEmail: val.tutorEmail ?? val.tutor_email ?? null,
+    diagnostico: emptyToNull(val.diagnostico),
+    patologia: emptyToNull(val.patologia),
+    diagnosticoSecundario: emptyToNull(val.diagnosticoSecundario ?? val.diagnostico_secundario),
+    medicamentosActuales: emptyToNull(val.medicamentosActuales ?? val.medicamentos_actuales),
+    alergias: emptyToNull(val.alergias),
+    enfermedadesCronicas: emptyToNull(val.enfermedadesCronicas ?? val.enfermedades_cronicas),
+    lesionesPrevias: emptyToNull(val.lesionesPrevias ?? val.lesiones_previas),
+    extremidadAfectada: emptyToNull(val.extremidadAfectada ?? val.extremidad_afectada),
+    romObjetivo: toNumberOrNull(val.romObjetivo ?? val.rom_objetivo),
+    frecuenciaSesiones: toNumberOrNull(val.frecuenciaSesiones ?? val.frecuencia_sesiones),
+    medicoRemitente: emptyToNull(val.medicoRemitente ?? val.medico_remitente),
+    contactoEmergenciaNombre: emptyToNull(val.contactoEmergenciaNombre ?? val.contacto_emergencia_nombre),
+    contactoEmergenciaTelefono: emptyToNull(val.contactoEmergenciaTelefono ?? val.contacto_emergencia_telefono),
+    tutorNombre: emptyToNull(val.tutorNombre ?? val.tutor_nombre),
+    tutorTelefono: emptyToNull(val.tutorTelefono ?? val.tutor_telefono),
+    tutorEmail: emptyToNull(val.tutorEmail ?? val.tutor_email),
     consentimiento: val.consentimiento ?? true,
   };
 }, z.object({
   // Personal
   fullName: fullNameSchema,
+  documentoIdentidad: optionalText(20, 'Documento de identidad'),
   email: emailSchema,
   fechaNacimiento: birthDateSchema,
   telefono: optionalPhoneSchema,
@@ -444,17 +465,18 @@ export const patientProfileSchema = z.preprocess((val: any) => {
 /** Physiotherapist Profile Form - Supports both camelCase and snake_case */
 export const fisioProfileSchema = z.preprocess((val: any) => {
   if (!val || typeof val !== 'object') return val;
+  const rawAnio = val.anioEgreso ?? val.anio_egreso;
   return {
     ...val,
     fullName: val.fullName ?? val.full_name ?? '',
-    email: val.email || 'fisio@fisiomirror.app',
-    cedula: val.cedula ?? null,
-    universidad: val.universidad ?? null,
-    anioEgreso: val.anioEgreso !== undefined && val.anioEgreso !== '' ? Number(val.anioEgreso) : (val.anio_egreso !== undefined && val.anio_egreso !== '' ? Number(val.anio_egreso) : null),
-    colegiadoId: val.colegiadoId ?? val.colegiado_id ?? null,
-    telefono: val.telefono ?? null,
-    especialidad: val.especialidad ?? null,
-    clinicName: val.clinicName ?? val.clinic_name ?? null,
+    email: emptyToNull(val.email) ?? 'fisio@fisiomirror.app',
+    cedula: emptyToNull(val.cedula),
+    universidad: emptyToNull(val.universidad),
+    anioEgreso: rawAnio === 'anterior' ? 'anterior' : toNumberOrNull(rawAnio),
+    colegiadoId: emptyToNull(val.colegiadoId ?? val.colegiado_id),
+    telefono: val.telefono ?? '',
+    especialidad: emptyToNull(val.especialidad),
+    clinicName: emptyToNull(val.clinicName ?? val.clinic_name),
   };
 }, z.object({
   fullName: fullNameSchema,
@@ -726,6 +748,15 @@ export const passwordUpdateSchema = z.object({
   path: ['confirmNewPassword'],
 });
 
+/** New Password (recovery / reset flows without currentPassword) */
+export const newPasswordSchema = z.object({
+  newPassword: passwordSchema,
+  confirmNewPassword: z.string().min(1, 'Confirma la nueva contraseña'),
+}).refine((data) => data.newPassword === data.confirmNewPassword, {
+  message: 'Las contraseñas no coinciden',
+  path: ['confirmNewPassword'],
+});
+
 // ============================================================================
 // TYPE EXPORTS
 // ============================================================================
@@ -746,6 +777,7 @@ export type PainReportInput = z.infer<typeof painReportSchema>;
 export type ExerciseInput = z.infer<typeof exerciseSchema>;
 export type PasswordResetInput = z.infer<typeof passwordResetSchema>;
 export type PasswordUpdateInput = z.infer<typeof passwordUpdateSchema>;
+export type NewPasswordInput = z.infer<typeof newPasswordSchema>;
 
 // ============================================================================
 // HELPER: Format Zod Errors for UI

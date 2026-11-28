@@ -524,7 +524,18 @@ export function PatientLayout({ children }: PatientLayoutProps) {
           </div>
         </header>
         {/* Scrollable content with clean spacing */}
-        <div data-scroll-body className="flex-1 w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] pt-5 sm:pt-7 pb-[max(5.5rem,calc(4.5rem+env(safe-area-inset-bottom)))] space-y-6 sm:space-y-8 lg:p-10 lg:pb-10 bg-teal-50/20 dark:bg-slate-950/20">{children}<ContextualFAQCard className="w-full" /></div>
+        <div
+          data-scroll-body
+          className={cn(
+            'flex-1 w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] bg-teal-50/20 dark:bg-slate-950/20',
+            location.pathname === '/ai-assistant'
+              ? 'pt-3 sm:pt-4 pb-[max(5rem,calc(4rem+env(safe-area-inset-bottom)))] space-y-4 lg:p-5 lg:pb-5'
+              : 'pt-5 sm:pt-7 pb-[max(5.5rem,calc(4.5rem+env(safe-area-inset-bottom)))] space-y-6 sm:space-y-8 lg:p-10 lg:pb-10'
+          )}
+        >
+          {children}
+          <ContextualFAQCard className="w-full" />
+        </div>
 
         {/* Desktop footer */}
         <footer className="hidden lg:flex pt-6 pb-6 px-8 justify-between text-outline text-xs border-t divider-teal shrink-0">

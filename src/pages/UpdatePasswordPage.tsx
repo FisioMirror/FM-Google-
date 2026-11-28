@@ -6,7 +6,7 @@ import { hashPassword } from '../stores/authStore';
 import { useToast } from '../components/ui/toastApi';
 import { TurnstileWidget, type TurnstileWidgetRef } from '../components/auth/TurnstileWidget';
 import { useTranslation } from 'react-i18next';
-import { passwordUpdateSchema, formatZodError } from '../lib/validation';
+import { newPasswordSchema, formatZodError } from '../lib/validation';
 
 export function UpdatePasswordPage() {
   const { t } = useTranslation();
@@ -19,8 +19,18 @@ export function UpdatePasswordPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const turnstileRef = useRef<TurnstileWidgetRef>(null);
+
+  const clearFieldError = (field: string) => {
+    setFormErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   useEffect(() => {
     // 1. Handle PKCE code if present
@@ -56,23 +66,22 @@ export function UpdatePasswordPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormErrors({});
+    setStatusMsg(null);
 
-    // Validate using Zod schema
-    const validation = passwordUpdateSchema.safeParse({
-      currentPassword: '', // Not needed for reset flow
+    const validation = newPasswordSchema.safeParse({
       newPassword: password,
       confirmNewPassword: confirmPassword,
     });
 
-    if (!validation.success) {
-      const errors = formatZodError(validation.error);
-      const firstError = Object.values(errors)[0];
-      toast.error(firstError || 'Error de validación');
-      return;
+    const errors: Record<string, string> = validation.success ? {} : formatZodError(validation.error);
+    if (!turnstileToken) {
+      errors.turnstileToken = 'Completa la verificación de seguridad Cloudflare';
     }
 
-    if (!turnstileToken) {
-      toast.error('Por favor completa la verificación de seguridad Cloudflare');
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
+      toast.error(Object.values(errors)[0] || 'Error de validación');
       return;
     }
 
@@ -172,7 +181,7 @@ export function UpdatePasswordPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
               Nueva Contraseña
@@ -183,9 +192,11 @@ export function UpdatePasswordPage() {
                 type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => { setPassword(e.target.value); clearFieldError('newPassword'); }}
                 placeholder={t('upw.passPh')}
-                className="w-full pl-10 pr-10 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                className={`w-full pl-10 pr-10 py-3 rounded-2xl border bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 ${
+                  formErrors.newPassword ? 'border-red-500 focus:border-red-500' : 'border-slate-200 dark:border-slate-700'
+                }`}
               />
               <button
                 type="button"
@@ -195,6 +206,9 @@ export function UpdatePasswordPage() {
                 {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
               </button>
             </div>
+            {formErrors.newPassword && (
+              <p className="mt-1 text-xs text-red-600 dark:text-red-400">{formErrors.newPassword}</p>
+            )}
           </div>
 
           <div>
@@ -207,23 +221,36 @@ export function UpdatePasswordPage() {
                 type={showPassword ? 'text' : 'password'}
                 required
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onChange={(e) => { setConfirmPassword(e.target.value); clearFieldError('confirmNewPassword'); }}
                 placeholder={t('upw.pass2Ph')}
-                className="w-full pl-10 pr-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                className={`w-full pl-10 pr-4 py-3 rounded-2xl border bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 ${
+                  formErrors.confirmNewPassword ? 'border-red-500 focus:border-red-500' : 'border-slate-200 dark:border-slate-700'
+                }`}
               />
             </div>
+            {formErrors.confirmNewPassword && (
+              <p className="mt-1 text-xs text-red-600 dark:text-red-400">{formErrors.confirmNewPassword}</p>
+            )}
           </div>
 
-          <TurnstileWidget
-            ref={turnstileRef}
-            action="update_password"
-            onVerify={(tok) => setTurnstileToken(tok)}
-            onExpire={() => setTurnstileToken(null)}
-          />
+          <div>
+            <TurnstileWidget
+              ref={turnstileRef}
+              action="update_password"
+              onVerify={(tok) => {
+                setTurnstileToken(tok);
+                clearFieldError('turnstileToken');
+              }}
+              onExpire={() => setTurnstileToken(null)}
+            />
+            {formErrors.turnstileToken && (
+              <p className="mt-1 text-xs text-red-600 dark:text-red-400">{formErrors.turnstileToken}</p>
+            )}
+          </div>
 
           <button
             type="submit"
-            disabled={loading || password.length < 6}
+            disabled={loading}
             className="w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-700 active:scale-98 text-white font-bold text-sm shadow-md shadow-teal-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {loading ? (

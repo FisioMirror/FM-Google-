@@ -10,10 +10,10 @@ import {
   SELECT_OPTIONS,
 } from '../../lib/validation';
 
-const Label = (p: React.LabelHTMLAttributes<HTMLLabelElement>) => <label {...p} className="text-xs font-semibold text-on-surface-variant" />;
-const Input = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} className="w-full px-3 py-2 rounded-xl bg-surface-container border border-outline/15 text-sm text-on-surface focus:outline-none focus:border-primary" />;
-const Textarea = (p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className="w-full px-3 py-2 rounded-xl bg-surface-container border border-outline/15 text-sm text-on-surface focus:outline-none focus:border-primary resize-none" />;
-const Select = (p: React.SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className="w-full px-3 py-2 rounded-xl bg-surface-container border border-outline/15 text-sm text-on-surface focus:outline-none focus:border-primary" />;
+const Label = ({ className, ...p }: React.LabelHTMLAttributes<HTMLLabelElement>) => <label {...p} className={`text-xs font-semibold text-on-surface-variant ${className || ''}`} />;
+const Input = ({ className, ...p }: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={`w-full px-3 py-2 rounded-xl bg-surface-container border border-outline/15 text-sm text-on-surface focus:outline-none focus:border-primary ${className || ''}`} />;
+const Textarea = ({ className, ...p }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={`w-full px-3 py-2 rounded-xl bg-surface-container border border-outline/15 text-sm text-on-surface focus:outline-none focus:border-primary resize-none ${className || ''}`} />;
+const Select = ({ className, ...p }: React.SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={`w-full px-3 py-2 rounded-xl bg-surface-container border border-outline/15 text-sm text-on-surface focus:outline-none focus:border-primary ${className || ''}`} />;
 const Button = ({ variant, className, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string }) => <button {...p} className={(variant === 'ghost' ? 'px-4 py-2 rounded-xl text-sm font-bold text-on-surface-variant hover:bg-surface-container transition-colors ' : 'px-4 py-2 rounded-xl bg-primary text-on-primary text-sm font-bold hover:bg-primary/90 transition-colors ') + (className || '')} />;
 
 interface PatientProfile {
@@ -59,12 +59,20 @@ export function EditPatientModal({ open, onClose, patient, onSaved }: EditPatien
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    if (open) setForm(patient);
+    if (open) {
+      setForm(patient);
+      setValidationErrors({});
+    }
   }, [open, patient]);
 
 const handleChange = (field: keyof PatientProfile, value: string | number | boolean) => {
     if (field === 'estatura_cm' || field === 'peso_kg') {
-      setForm((prev) => ({ ...prev, [field]: value === '' ? null : Number(value) }));
+      if (value === '') {
+        setForm((prev) => ({ ...prev, [field]: null }));
+      } else {
+        const parsed = Number(value);
+        setForm((prev) => ({ ...prev, [field]: Number.isFinite(parsed) ? parsed : null }));
+      }
       return;
     }
     if (field === 'es_menor_edad') {
@@ -78,7 +86,9 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
     // Validate with Zod
     const result = patientProfileSchema.safeParse(form);
     if (!result.success) {
-      setValidationErrors(formatZodError(result.error));
+      const errs = formatZodError(result.error);
+      setValidationErrors(errs);
+      toast.error(Object.values(errs)[0] || 'Por favor corrige los campos marcados');
       return;
     }
 
@@ -126,7 +136,15 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
   };
 
   const clearFieldError = (field: string) => {
-    setValidationErrors(prev => { const n = { ...prev }; delete n[field]; return n; });
+    const camel = field.replace(/_([a-z])/g, (_, l: string) => l.toUpperCase());
+    const snake = field.replace(/([A-Z])/g, (l: string) => '_' + l.toLowerCase());
+    setValidationErrors(prev => {
+      const n = { ...prev };
+      delete n[field];
+      delete n[camel];
+      delete n[snake];
+      return n;
+    });
   };
 
   if (!open) return null;
@@ -155,6 +173,7 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => { handleChange('patologia', e.target.value); handleChange('diagnostico', e.target.value); clearFieldError('patologia'); clearFieldError('diagnostico'); }}
                   rows={2}
                   placeholder={PLACEHOLDERS.patologia}
+                  className={(validationErrors.patologia || validationErrors.diagnostico) ? '!border-red-500' : ''}
                 />
                 {validationErrors.patologia && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.patologia}</p>}
                 {validationErrors.diagnostico && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.diagnostico}</p>}
@@ -166,6 +185,7 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => { handleChange('diagnostico_secundario', e.target.value); clearFieldError('diagnostico_secundario'); }}
                   rows={2}
                   placeholder={PLACEHOLDERS.diagnosticoSecundario}
+                  className={validationErrors.diagnostico_secundario ? '!border-red-500' : ''}
                 />
                 {validationErrors.diagnostico_secundario && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.diagnostico_secundario}</p>}
               </div>
@@ -243,6 +263,7 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
                   placeholder={PLACEHOLDERS.romObjetivo}
                   min={0}
                   max={180}
+                  className={validationErrors.rom_objetivo ? '!border-red-500' : ''}
                 />
                 {validationErrors.rom_objetivo && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.rom_objetivo}</p>}
               </div>
@@ -255,6 +276,7 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
                   placeholder={PLACEHOLDERS.frecuenciaSesiones}
                   min={1}
                   max={7}
+                  className={validationErrors.frecuencia_sesiones ? '!border-red-500' : ''}
                 />
                 {validationErrors.frecuencia_sesiones && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.frecuencia_sesiones}</p>}
               </div>
@@ -264,6 +286,7 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
                   value={form.medico_remitente || ''}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => { handleChange('medico_remitente', e.target.value); clearFieldError('medico_remitente'); }}
                   placeholder={PLACEHOLDERS.medicoRemitente}
+                  className={validationErrors.medico_remitente ? '!border-red-500' : ''}
                 />
                 {validationErrors.medico_remitente && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.medico_remitente}</p>}
               </div>
@@ -280,6 +303,7 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
                   value={form.telefono || ''}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => { handleChange('telefono', e.target.value); clearFieldError('telefono'); }}
                   placeholder={PLACEHOLDERS.telefono}
+                  className={validationErrors.telefono ? '!border-red-500' : ''}
                 />
                 {validationErrors.telefono && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.telefono}</p>}
               </div>
@@ -327,6 +351,7 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
                   min={50}
                   max={250}
                   placeholder={PLACEHOLDERS.estaturaCm}
+                  className={validationErrors.estatura_cm ? '!border-red-500' : ''}
                 />
                 {validationErrors.estatura_cm && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.estatura_cm}</p>}
               </div>
@@ -340,6 +365,7 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
                   min={2}
                   max={300}
                   placeholder={PLACEHOLDERS.pesoKg}
+                  className={validationErrors.peso_kg ? '!border-red-500' : ''}
                 />
                 {validationErrors.peso_kg && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.peso_kg}</p>}
               </div>
@@ -355,6 +381,7 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
                   value={form.contacto_emergencia_nombre || ''}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => { handleChange('contacto_emergencia_nombre', e.target.value); clearFieldError('contacto_emergencia_nombre'); }}
                   placeholder={PLACEHOLDERS.contactoEmergenciaNombre}
+                  className={validationErrors.contacto_emergencia_nombre ? '!border-red-500' : ''}
                 />
                 {validationErrors.contacto_emergencia_nombre && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.contacto_emergencia_nombre}</p>}
               </div>
@@ -365,6 +392,7 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
                   value={form.contacto_emergencia_telefono || ''}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => { handleChange('contacto_emergencia_telefono', e.target.value); clearFieldError('contacto_emergencia_telefono'); }}
                   placeholder={PLACEHOLDERS.contactoEmergenciaTelefono}
+                  className={validationErrors.contacto_emergencia_telefono ? '!border-red-500' : ''}
                 />
                 {validationErrors.contacto_emergencia_telefono && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.contacto_emergencia_telefono}</p>}
               </div>
@@ -372,24 +400,42 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
           </section>
 
           <section>
-            <h3 className="text-sm font-bold text-on-surface mb-3 uppercase tracking-wider">{t('pdp.guardianData') || 'Datos del tutor'}</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 className="text-sm font-bold text-on-surface uppercase tracking-wider">{t('pdp.guardianData') || 'Datos del tutor'}</h3>
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-on-surface-variant">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.es_menor_edad)}
+                  onChange={(e) => {
+                    handleChange('es_menor_edad', e.target.checked);
+                    clearFieldError('tutor_nombre');
+                    clearFieldError('tutor_telefono');
+                    clearFieldError('tutor_email');
+                  }}
+                  className="w-4 h-4 rounded border-outline/30 text-primary focus:ring-primary"
+                />
+                <span>{t('profile.minorLabel') || 'Paciente menor de edad'}</span>
+              </label>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="space-y-2">
-                <Label>Nombre</Label>
+                <Label>Nombre{form.es_menor_edad ? ' *' : ''}</Label>
                 <Input
                   value={form.tutor_nombre || ''}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => { handleChange('tutor_nombre', e.target.value); clearFieldError('tutor_nombre'); }}
                   placeholder={PLACEHOLDERS.tutorNombre}
+                  className={validationErrors.tutor_nombre ? '!border-red-500' : ''}
                 />
                 {validationErrors.tutor_nombre && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.tutor_nombre}</p>}
               </div>
               <div className="space-y-2">
-                <Label>Teléfono</Label>
+                <Label>Teléfono{form.es_menor_edad ? ' *' : ''}</Label>
                 <Input
                   type="tel"
                   value={form.tutor_telefono || ''}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => { handleChange('tutor_telefono', e.target.value); clearFieldError('tutor_telefono'); }}
                   placeholder={PLACEHOLDERS.tutorTelefono}
+                  className={validationErrors.tutor_telefono ? '!border-red-500' : ''}
                 />
                 {validationErrors.tutor_telefono && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.tutor_telefono}</p>}
               </div>
@@ -400,6 +446,7 @@ const handleChange = (field: keyof PatientProfile, value: string | number | bool
                   value={form.tutor_email || ''}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => { handleChange('tutor_email', e.target.value); clearFieldError('tutor_email'); }}
                   placeholder={PLACEHOLDERS.tutorEmail}
+                  className={validationErrors.tutor_email ? '!border-red-500' : ''}
                 />
                 {validationErrors.tutor_email && <p className="text-xs text-red-600 dark:text-red-400">{validationErrors.tutor_email}</p>}
               </div>

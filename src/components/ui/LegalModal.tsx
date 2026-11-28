@@ -87,17 +87,17 @@ const PRIVACY_DOC: LegalDoc = {
       heading: '7. Conservación de los datos',
       body: [
         'Los datos clínicos se conservan durante el período que dure la relación terapéutica y, con posterioridad, durante el plazo legal de conservación de historias clínicas establecido por la normativa sanitaria aplicable en cada jurisdicción.',
-        'Los datos de identificacón y registro de actividad se conservan mientras la cuenta esté activa. Podés solicitar la supresión de tu cuenta y datos asociados en cualquier momento.',
+        'Los datos de identificación y registro de actividad se conservan mientras la cuenta esté activa. Puedes solicitar la supresión de tu cuenta y datos asociados en cualquier momento.',
       ],
     },
     {
       heading: '8. Derechos del titular de los datos',
       body: [
-        'Derecho de acceso: podés solicitar información sobre qué datos tuyos son tratados y para qué finalidad.',
-        'Derecho de rectificación: podés corregir datos inexactos o desactualizados directamente desde tu perfil o por solicitud.',
-        'Derecho de supresión: podés solicitar la eliminación de tus datos cuando el tratamiento ya no sea necesario.',
-        'Derecho de oposición y revocación del consentimiento: podés oponerte al tratamiento y revocar tu consentimiento en cualquier momento.',
-        'Derecho de portabilidad: podés solicitar recibir tus datos en un formato estructurado y de uso común.',
+        'Derecho de acceso: puedes solicitar información sobre qué datos tuyos son tratados y para qué finalidad.',
+        'Derecho de rectificación: puedes corregir datos inexactos o desactualizados directamente desde tu perfil o por solicitud.',
+        'Derecho de supresión: puedes solicitar la eliminación de tus datos cuando el tratamiento ya no sea necesario.',
+        'Derecho de oposición y revocación del consentimiento: puedes oponerte al tratamiento y revocar tu consentimiento en cualquier momento.',
+        'Derecho de portabilidad: puedes solicitar recibir tus datos en un formato estructurado y de uso común.',
         'Para ejercer estos derechos, comunícate a privacidad@fisiomirror.com.ve. El órgano competente en materia de protección de datos en Venezuela es la Autoridad Única de Administración Electrónica (AUAE), conforme a la Ley de Infogobierno.',
       ],
     },
@@ -127,7 +127,7 @@ const TERMS_DOC: LegalDoc = {
     {
       heading: '1. Aceptación de los términos',
       body: [
-        'Estos Términos de Servicio regulan el acceso y uso de la plataforma FisioMirror. Al registrarte y utilizar la aplicación, aceptás quedar vinculado por estos términos en su totalidad.',
+        'Estos Términos de Servicio regulan el acceso y uso de la plataforma FisioMirror. Al registrarte y utilizar la aplicación, aceptas quedar vinculado por estos términos en su totalidad.',
         'Si no estás de acuerdo con alguna de las condiciones aquí establecidas, no deberás acceder ni utilizar la plataforma.',
       ],
     },
@@ -366,7 +366,7 @@ export function LegalModal({ isOpen, onClose, type }: LegalModalProps) {
           <XCircle size={16} className="text-outline shrink-0 mt-0.5" />
           <p className="text-[11px] text-outline leading-relaxed">
             Este documento tiene carácter informativo y no constituye asesoramiento legal. En caso de
-            duda sobre el alcance de estas condiciones, consultá a tu profesional de confianza o
+            duda sobre el alcance de estas condiciones, consulta a tu profesional de confianza o
             escríbenos a privacidad@fisiomirror.com.ve.
           </p>
         </div>

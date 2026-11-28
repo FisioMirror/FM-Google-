@@ -1328,7 +1328,7 @@ Si un campo no es visible en el documento, déjalo como string vacío. Responde 
                       if (val != null && String(val).trim() !== '' && !fields[dbKey]) fields[dbKey] = String(val);
                     }
                     if (Object.keys(fields).length === 0) {
-                      toast.error('No se encontraron campos actualizables en el texto extraido');
+                      toast.error('No se encontraron campos actualizables en el texto extraído');
                     } else {
                       setUpdatePreview(fields);
                     }

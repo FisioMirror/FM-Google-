@@ -115,7 +115,7 @@ export const translationAdditions: TranslationAdditions = {
       send: 'Enviar',
       deleteToken: 'Eliminar token',
       confirmDeleteToken: 'Eliminar token',
-      confirmDeleteTokenDesc: '¿Seguro que querés eliminar este token? Esta acción es irreversible y el enlace dejará de funcionar.',
+      confirmDeleteTokenDesc: '¿Seguro que quieres eliminar este token? Esta acción es irreversible y el enlace dejará de funcionar.',
       tokenDeleted: 'Token eliminado',
       tokenDeleteError: 'No se pudo eliminar el token. Reintenta.',
     },
@@ -217,7 +217,7 @@ export const translationAdditions: TranslationAdditions = {
       analyzing: 'Analizando…',
       noActivePatients: 'No hay pacientes activos',
       physiAdvice: 'Consejo de Physi',
-      physiDesc: 'Generá un análisis con IA a partir de la evolución real de tus pacientes.',
+      physiDesc: 'Genera un análisis con IA a partir de la evolución real de tus pacientes.',
     },
   },
   en: {

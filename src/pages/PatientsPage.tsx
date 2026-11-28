@@ -496,7 +496,7 @@ export function PatientsPage() {
       </motion.div>
 
       {/* Main Module Tabs Switcher */}
-      <div className="flex bg-surface-container-low/80 p-1.5 rounded-2xl border border-outline/15 w-fit max-w-full">
+      <div className="flex flex-wrap bg-surface-container-low/80 p-1.5 rounded-2xl border border-outline/15 w-fit max-w-full">
         <button
           onClick={() => setActiveTab('patients')}
           className={cn(
@@ -790,7 +790,8 @@ export function PatientsPage() {
             </motion.div>
           ) : (
             <div className="rounded-3xl border border-outline/15 bg-surface/80 dark:bg-surface-container-low/70 overflow-hidden shadow-sm">
-              <table className="w-full text-left text-xs">
+              <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-xs">
                 <thead className="bg-surface-container-high/60 text-outline font-bold uppercase tracking-wider border-b border-outline/10">
                   <tr>
                     <th className="p-4">{t('pat.patient')}</th>
@@ -853,6 +854,7 @@ export function PatientsPage() {
                 })}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </div>
@@ -999,7 +1001,7 @@ export function PatientsPage() {
         open={deleteConfirmToken !== null}
         onOpenChange={(open) => !open && setDeleteConfirmToken(null)}
         title={t('pat.confirmDeleteToken', 'Eliminar token')}
-        description={t('pat.confirmDeleteTokenDesc', '¿Seguro que querés eliminar este token? Esta acción es irreversible y el enlace dejará de funcionar.')}
+        description={t('pat.confirmDeleteTokenDesc', '¿Seguro que quieres eliminar este token? Esta acción es irreversible y el enlace dejará de funcionar.')}
         confirmText={t('common.delete', 'Eliminar')}
         cancelText={t('common.cancel', 'Cancelar')}
         confirmVariant="destructive"

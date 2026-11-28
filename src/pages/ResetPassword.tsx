@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useToast } from '../components/ui/toastApi';
-import { passwordResetSchema, passwordUpdateSchema, formatZodError } from '../lib/validation';
+import { emailSchema, newPasswordSchema, formatZodError } from '../lib/validation';
 
 export function ResetPassword() {
 
@@ -41,7 +41,23 @@ export function ResetPassword() {
   const [isCompleted, setIsCompleted] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const cooldownRef = useRef<any>(null);
+
+  const clearFieldError = (field: string) => {
+    setFormErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const switchMode = (nextMode: 'request' | 'reset') => {
+    setMode(nextMode);
+    setErrorMessage(null);
+    setFormErrors({});
+  };
 
   useEffect(() => {
     if (tokenParam) {
@@ -99,21 +115,17 @@ export function ResetPassword() {
   const handleRequestReset = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setFormErrors({});
 
-    // Validate using Zod schema
-    const validation = passwordResetSchema.safeParse({
-      email,
-      turnstileToken: 'bypass', // Turnstile handled separately if needed
-    });
-
+    const validation = emailSchema.safeParse(email);
     if (!validation.success) {
-      const errors = formatZodError(validation.error);
-      const firstError = Object.values(errors)[0];
-      toast.error(firstError || 'Correo electrónico inválido');
+      const msg = validation.error.issues[0]?.message || 'Correo electrónico inválido';
+      setFormErrors({ email: msg });
+      toast.error(msg);
       return;
     }
 
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = validation.data;
     setLoading(true);
     try {
       // Llamar al endpoint dedicado con transporte SMTP verificado
@@ -146,31 +158,33 @@ export function ResetPassword() {
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setFormErrors({});
 
     const cleanEmail = email.trim().toLowerCase();
     const cleanToken = tokenOrCode.trim();
+    const errors: Record<string, string> = {};
 
-    // Validate using Zod schema (passwordUpdateSchema without currentPassword for reset flow)
-    const validation = passwordUpdateSchema.safeParse({
-      currentPassword: 'reset-flow', // Placeholder for reset flow
+    const emailCheck = emailSchema.safeParse(cleanEmail);
+    if (!emailCheck.success) {
+      errors.email = emailCheck.error.issues[0]?.message || 'Correo electrónico inválido';
+    }
+
+    if (!cleanToken) {
+      errors.tokenOrCode = 'Ingresa el código PIN de 6 dígitos o el token de recuperación';
+    }
+
+    const validation = newPasswordSchema.safeParse({
       newPassword: password,
       confirmNewPassword: confirmPassword,
     });
 
     if (!validation.success) {
-      const errors = formatZodError(validation.error);
-      const firstError = Object.values(errors)[0];
-      toast.error(firstError || 'Error de validación');
-      return;
+      Object.assign(errors, formatZodError(validation.error));
     }
 
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      toast.error('Por favor especifica tu correo electrónico');
-      return;
-    }
-
-    if (!cleanToken) {
-      toast.error('Por favor ingresa el código PIN de 6 dígitos o el token de recuperación');
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
+      toast.error(Object.values(errors)[0] || 'Revisa los campos marcados');
       return;
     }
 
@@ -222,7 +236,8 @@ export function ResetPassword() {
   const hasNumber = /[0-9]/.test(password);
   const hasUpper = /[A-Z]/.test(password);
   const hasLower = /[a-z]/.test(password);
-  const strengthScore = [hasMinLength, hasNumber, hasUpper, hasLower].filter(Boolean).length;
+  const hasSpecial = /[^A-Za-z0-9]/.test(password);
+  const strengthScore = [hasMinLength, hasNumber, hasUpper, hasLower, hasSpecial].filter(Boolean).length;
 
   return (
     <div className="min-h-[100dvh] w-full flex items-center justify-center p-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:p-6 bg-slate-50 dark:bg-slate-950 relative overflow-x-hidden overflow-y-auto">
@@ -325,7 +340,7 @@ export function ResetPassword() {
                   <div className="flex flex-col gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => setMode('reset')}
+                      onClick={() => switchMode('reset')}
                       className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-sm"
                     >
                       <KeyRound size={14} />
@@ -344,7 +359,7 @@ export function ResetPassword() {
                   </div>
                 </div>
               ) : (
-                <form onSubmit={handleRequestReset} className="space-y-4">
+                <form noValidate onSubmit={handleRequestReset} className="space-y-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">{t('rp.accountEmail')}</label>
                     <div className="relative">
@@ -353,16 +368,21 @@ export function ResetPassword() {
                         type="email"
                         required
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => { setEmail(e.target.value); clearFieldError('email'); setErrorMessage(null); }}
                         placeholder="tu@correo.com"
-                        className="w-full pl-10 pr-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all"
+                        className={`w-full pl-10 pr-4 py-3 rounded-2xl border bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all ${
+                          formErrors.email ? 'border-red-500 focus:border-red-500' : 'border-slate-200 dark:border-slate-700'
+                        }`}
                       />
                     </div>
+                    {formErrors.email && (
+                      <p className="text-xs text-red-600 dark:text-red-400 mt-1">{formErrors.email}</p>
+                    )}
                   </div>
 
                   <button
                     type="submit"
-                    disabled={loading || !email.trim()}
+                    disabled={loading}
                     className="w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-700 active:scale-98 text-white font-bold text-xs shadow-md shadow-teal-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     {loading ? (
@@ -378,7 +398,7 @@ export function ResetPassword() {
                   <div className="text-center pt-1">
                     <button
                       type="button"
-                      onClick={() => setMode('reset')}
+                      onClick={() => switchMode('reset')}
                       className="text-xs text-teal-600 dark:text-teal-400 font-bold hover:underline"
                     >{t('rp.alreadyHaveCode')}</button>
                   </div>
@@ -395,7 +415,7 @@ export function ResetPassword() {
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -10 }}
             >
-              <form onSubmit={handleUpdatePassword} className="space-y-3.5">
+              <form noValidate onSubmit={handleUpdatePassword} className="space-y-3.5">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">{t('rp.email')}</label>
                   <div className="relative">
@@ -404,11 +424,16 @@ export function ResetPassword() {
                       type="email"
                       required
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => { setEmail(e.target.value); clearFieldError('email'); setErrorMessage(null); }}
                       placeholder="tu@correo.com"
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                      className={`w-full pl-10 pr-3.5 py-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 ${
+                        formErrors.email ? 'border-red-500 focus:border-red-500' : 'border-slate-200 dark:border-slate-700'
+                      }`}
                     />
                   </div>
+                  {formErrors.email && (
+                    <p className="text-xs text-red-600 dark:text-red-400 mt-1">{formErrors.email}</p>
+                  )}
                 </div>
 
                 <div>
@@ -419,11 +444,16 @@ export function ResetPassword() {
                       type="text"
                       required
                       value={tokenOrCode}
-                      onChange={(e) => setTokenOrCode(e.target.value)}
+                      onChange={(e) => { setTokenOrCode(e.target.value); clearFieldError('tokenOrCode'); setErrorMessage(null); }}
                       placeholder="Ej: 123456 o RST-..."
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white font-mono outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                      className={`w-full pl-10 pr-3.5 py-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white font-mono outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 ${
+                        formErrors.tokenOrCode ? 'border-red-500 focus:border-red-500' : 'border-slate-200 dark:border-slate-700'
+                      }`}
                     />
                   </div>
+                  {formErrors.tokenOrCode && (
+                    <p className="text-xs text-red-600 dark:text-red-400 mt-1">{formErrors.tokenOrCode}</p>
+                  )}
                 </div>
 
                 <div>
@@ -434,9 +464,11 @@ export function ResetPassword() {
                       type={showPassword ? 'text' : 'password'}
                       required
                       value={password}
-                      onChange={(e) => setPassword(e.target.value)}
+                      onChange={(e) => { setPassword(e.target.value); clearFieldError('newPassword'); setErrorMessage(null); }}
                       placeholder={t('rp.minChars')}
-                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                      className={`w-full pl-10 pr-10 py-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 ${
+                        formErrors.newPassword ? 'border-red-500 focus:border-red-500' : 'border-slate-200 dark:border-slate-700'
+                      }`}
                     />
                     <button
                       type="button"
@@ -447,6 +479,9 @@ export function ResetPassword() {
                       {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
                     </button>
                   </div>
+                  {formErrors.newPassword && (
+                    <p className="text-xs text-red-600 dark:text-red-400 mt-1">{formErrors.newPassword}</p>
+                  )}
 
                   {/* Indicador de Seguridad */}
                   {password.length > 0 && (
@@ -454,19 +489,19 @@ export function ResetPassword() {
                       <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden flex gap-1">
                         <div
                           className={`h-full rounded-full transition-all duration-300 ${
-                            strengthScore <= 1
+                            strengthScore <= 2
                               ? 'w-1/4 bg-red-500'
-                              : strengthScore === 2
-                              ? 'w-2/4 bg-amber-500'
                               : strengthScore === 3
+                              ? 'w-2/4 bg-amber-500'
+                              : strengthScore === 4
                               ? 'w-3/4 bg-blue-500'
                               : 'w-full bg-teal-500'
                           }`}
                         />
                       </div>
                       <div className="flex justify-between text-[10px] text-slate-500 font-medium">
-                        <span>Fortaleza: {strengthScore <= 1 ? 'Baja' : strengthScore <= 3 ? 'Media' : 'Alta'}</span>
-                        <span>{hasMinLength ? 'Cumple 8+ car.' : 'Mínimo 8 car.'}</span>
+                        <span>Fortaleza: {strengthScore <= 2 ? 'Baja' : strengthScore <= 4 ? 'Media' : 'Alta'}</span>
+                        <span>{hasMinLength && hasSpecial ? '8+ car. y símbolo' : 'Mín. 8 car. + símbolo'}</span>
                       </div>
                     </div>
                   )}
@@ -480,12 +515,17 @@ export function ResetPassword() {
                       type={showPassword ? 'text' : 'password'}
                       required
                       value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      onChange={(e) => { setConfirmPassword(e.target.value); clearFieldError('confirmNewPassword'); setErrorMessage(null); }}
                       placeholder={t('rp.repeatPassword')}
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                      className={`w-full pl-10 pr-4 py-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 ${
+                        formErrors.confirmNewPassword ? 'border-red-500 focus:border-red-500' : 'border-slate-200 dark:border-slate-700'
+                      }`}
                     />
                   </div>
-                  {confirmPassword && password !== confirmPassword && (
+                  {formErrors.confirmNewPassword && (
+                    <p className="text-xs text-red-600 dark:text-red-400 mt-1">{formErrors.confirmNewPassword}</p>
+                  )}
+                  {!formErrors.confirmNewPassword && confirmPassword && password !== confirmPassword && (
                     <p className="text-[10px] text-red-500 mt-1">{t('rp.passwordsMismatch')}</p>
                   )}
                   {confirmPassword && password === confirmPassword && (
@@ -496,7 +536,7 @@ export function ResetPassword() {
 
                 <button
                   type="submit"
-                  disabled={loading || password.length < 8 || password !== confirmPassword || !tokenOrCode.trim()}
+                  disabled={loading}
                   className="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 active:scale-98 text-white font-bold text-xs shadow-md shadow-teal-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   {loading ? (
@@ -512,7 +552,7 @@ export function ResetPassword() {
                 <div className="text-center pt-1">
                   <button
                     type="button"
-                    onClick={() => setMode('request')}
+                    onClick={() => switchMode('request')}
                     className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 font-semibold"
                   >{t('rp.resendEmail')}</button>
                 </div>

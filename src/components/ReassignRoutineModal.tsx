@@ -183,7 +183,13 @@ export function ReassignRoutineModal({
   };
 
   const handleConfirm = async () => {
-    if (!canConfirm || !pacienteId || !fisioterapeutaId) return;
+    if (!canConfirm) return;
+    if (!pacienteId || !fisioterapeutaId) {
+      const msg = 'No se pudo identificar al paciente o fisioterapeuta actual.';
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
     if (fechaFin && fechaInicio && fechaFin < fechaInicio) {
       setError(t('rrm.dateRangeError', 'La fecha de fin no puede ser anterior a la de inicio.'));
       return;

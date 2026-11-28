@@ -10,11 +10,14 @@ export default async function handler(req, res) {
     return res.status(200).end();
   }
 
-  const text = (req.method === 'POST' ? req.body?.text : req.query?.text) || '';
-  const lang = (req.method === 'POST' ? req.body?.lang : req.query?.lang) || 'es';
-  const gender = (req.method === 'POST' ? req.body?.gender : req.query?.gender) || 'male';
-  const provider = (req.method === 'POST' ? req.body?.provider : req.query?.provider) || 'auto';
-  const userFishKey = (req.method === 'POST' ? req.body?.fishApiKey : req.query?.fishApiKey) || '';
+  const rawText = (req.method === 'POST' ? req.body?.text : req.query?.text) || '';
+  const text = typeof rawText === 'string' ? rawText : '';
+  const rawLang = String((req.method === 'POST' ? req.body?.lang : req.query?.lang) || 'es').toLowerCase().slice(0, 2);
+  const safeLang = ['es', 'en', 'pt'].includes(rawLang) ? rawLang : 'es';
+  const rawGender = (req.method === 'POST' ? req.body?.gender : req.query?.gender) || 'male';
+  const safeGender = rawGender === 'female' ? 'female' : 'male';
+  const rawProvider = (req.method === 'POST' ? req.body?.provider : req.query?.provider) || 'auto';
+  const safeProvider = ['auto', 'elevenlabs', 'neural', 'fish_audio', 'device'].includes(rawProvider) ? rawProvider : 'auto';
 
   if (!text || !text.trim()) {
     return res.status(400).json({ success: false, error: 'Texto requerido para síntesis de voz' });
@@ -38,56 +41,58 @@ export default async function handler(req, res) {
     cleanText = cleanText.substring(0, 447) + '...';
   }
 
-  const cacheKey = `${provider}:${lang}:${gender}:${cleanText}`;
+  // 1. Motor Principal: ElevenLabs TTS (Voz predeterminada "Eric") usando ELEVENLABS_API_KEY del servidor
+  const elevenLabsKey = (process.env.ELEVENLABS_API_KEY || '').trim();
+  const ericVoiceId = (process.env.ELEVENLABS_ERIC_VOICE_ID || 'cjVigY5qzO86Huf0OWal').trim();
+  const femaleVoiceId = (process.env.ELEVENLABS_FEMALE_VOICE_ID || '').trim();
+  const voiceId = safeGender === 'female' && femaleVoiceId ? femaleVoiceId : ericVoiceId;
+
+  const cacheKey = `${safeProvider}:${voiceId}:${safeLang}:${safeGender}:${cleanText}`;
   if (audioCache.has(cacheKey)) {
     return res.status(200).json(audioCache.get(cacheKey));
   }
 
-  // 1. Si el usuario solicita Fish Audio explícitamente o tiene clave nativa válida
-  // NOTA CRÍTICA: Las claves de OpenRouter ('sk-or-...') NO son compatibles con api.fish.audio.
-  // Solo se invoca api.fish.audio si se suministra una clave nativa de Fish Audio.
-  const rawFishKey = userFishKey || process.env.FISH_AUDIO_API_KEY;
-  const isNativeFishKey = rawFishKey && typeof rawFishKey === 'string' && !rawFishKey.startsWith('sk-or-');
-
-  if ((provider === 'fish_audio' || provider === 'auto') && isNativeFishKey) {
+  if ((safeProvider === 'elevenlabs' || safeProvider === 'auto') && elevenLabsKey) {
     try {
-      const maleVoiceId = process.env.FISH_AUDIO_MALE_VOICE_ID || '8003f0b094254f1ea30c52a0a2df3ba7';
-      const femaleVoiceId = process.env.FISH_AUDIO_FEMALE_VOICE_ID || '7f92f8afb8ec43bf81429cc1c9199cb1';
-      const voiceId = req.body?.reference_id || (gender === 'male' ? maleVoiceId : femaleVoiceId);
-
       const controller = new AbortController();
-      const fishTimeout = setTimeout(() => controller.abort(), 2800);
+      const elevenTimeout = setTimeout(() => controller.abort(), 6000);
 
-      const fishRes = await fetch('https://api.fish.audio/v1/tts', {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          Authorization: `Bearer ${rawFishKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          text: cleanText,
-          format: 'mp3',
-          reference_id: voiceId,
-          prosody: {
-            speed: gender === 'male' ? 0.96 : 1.0,
-            volume: 0,
+      const elevenRes = await fetch(
+        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
+        {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'xi-api-key': elevenLabsKey,
+            'Content-Type': 'application/json',
+            Accept: 'audio/mpeg',
           },
-        }),
-      });
+          body: JSON.stringify({
+            text: cleanText,
+            model_id: 'eleven_multilingual_v2',
+            language_code: safeLang,
+            voice_settings: {
+              stability: 0.5,
+              similarity_boost: 0.78,
+              style: 0.15,
+              use_speaker_boost: true,
+            },
+          }),
+        }
+      );
 
-      clearTimeout(fishTimeout);
+      clearTimeout(elevenTimeout);
 
-      if (fishRes.ok) {
-        const audioBuffer = await fishRes.arrayBuffer();
+      if (elevenRes.ok) {
+        const audioBuffer = await elevenRes.arrayBuffer();
         if (audioBuffer.byteLength > 100) {
           const base64Audio = Buffer.from(audioBuffer).toString('base64');
           const responsePayload = {
             success: true,
-            provider: 'Fish Audio S2.1 Pro',
-            gender,
-            mimeType: 'audio/mp3',
-            audioBase64: `data:audio/mp3;base64,${base64Audio}`,
+            provider: 'ElevenLabs (Eric)',
+            gender: safeGender,
+            mimeType: 'audio/mpeg',
+            audioBase64: `data:audio/mpeg;base64,${base64Audio}`,
           };
 
           if (audioCache.size >= MAX_CACHE_ITEMS) {
@@ -98,13 +103,77 @@ export default async function handler(req, res) {
 
           return res.status(200).json(responsePayload);
         }
+      } else {
+        console.warn('[synthesize-speech] ElevenLabs respondió con estado:', elevenRes.status);
       }
-    } catch (fishErr) {
-      console.warn('[synthesize-speech] Fish Audio fallo o abortó por timeout, pasando a voz neuronal directa:', fishErr?.message || fishErr);
+    } catch (elevenErr) {
+      console.warn('[synthesize-speech] ElevenLabs falló o agotó créditos, pasando a Fish Audio:', elevenErr?.message || elevenErr);
     }
   }
 
-  // 2. Motor Gratuito Principal: Voz Neuronal Humanizada con Chunking Inteligente (<350ms)
+  // 2. Segunda Opción (Respaldo automático si ElevenLabs falla o se queda sin créditos): Fish Audio TTS
+  const fishKey = (process.env.FISH_AUDIO_API_KEY || '').trim();
+  const fishVoiceId = (
+    safeGender === 'female'
+      ? process.env.FISH_AUDIO_FEMALE_VOICE_ID || ''
+      : process.env.FISH_AUDIO_MALE_VOICE_ID || ''
+  ).trim();
+
+  if (
+    (safeProvider === 'elevenlabs' || safeProvider === 'auto' || safeProvider === 'fish_audio') &&
+    fishKey
+  ) {
+    try {
+      const controller = new AbortController();
+      const fishTimeout = setTimeout(() => controller.abort(), 6000);
+
+      const fishBody = {
+        text: cleanText,
+        format: 'mp3',
+        ...(fishVoiceId ? { reference_id: fishVoiceId } : {}),
+      };
+
+      const fishRes = await fetch('https://api.fish.audio/v1/tts', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${fishKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(fishBody),
+      });
+
+      clearTimeout(fishTimeout);
+
+      if (fishRes.ok) {
+        const audioBuffer = await fishRes.arrayBuffer();
+        if (audioBuffer.byteLength > 100) {
+          const base64Audio = Buffer.from(audioBuffer).toString('base64');
+          const responsePayload = {
+            success: true,
+            provider: 'Fish Audio (Respaldo)',
+            gender: safeGender,
+            mimeType: 'audio/mpeg',
+            audioBase64: `data:audio/mpeg;base64,${base64Audio}`,
+          };
+
+          if (audioCache.size >= MAX_CACHE_ITEMS) {
+            const firstKey = audioCache.keys().next().value;
+            if (firstKey) audioCache.delete(firstKey);
+          }
+          audioCache.set(cacheKey, responsePayload);
+
+          return res.status(200).json(responsePayload);
+        }
+      } else {
+        console.warn('[synthesize-speech] Fish Audio respondió con estado:', fishRes.status);
+      }
+    } catch (fishErr) {
+      console.warn('[synthesize-speech] Fish Audio falló, pasando a voz neuronal directa:', fishErr?.message || fishErr);
+    }
+  }
+
+  // 3. Motor Gratuito de Respaldo: Voz Neuronal Humanizada con Chunking Inteligente (<350ms)
   // Divide textos largos por oraciones/signos de puntuación para evitar límites de 160 caracteres
   // y concatena los fragmentos MP3 en un stream fluido y continuo con tono natural.
   try {
@@ -113,7 +182,7 @@ export default async function handler(req, res) {
     const neuralTimeout = setTimeout(() => controller.abort(), 6500);
 
     const chunkPromises = chunks.map(async (chunk) => {
-      const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunk)}&tl=${encodeURIComponent(lang)}&client=tw-ob`;
+      const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunk)}&tl=${encodeURIComponent(safeLang)}&client=tw-ob`;
       const res = await fetch(ttsUrl, {
         signal: controller.signal,
         headers: {
@@ -136,7 +205,7 @@ export default async function handler(req, res) {
       const responsePayload = {
         success: true,
         provider: 'Neural Humanized Voice (Gratuito)',
-        gender,
+        gender: safeGender,
         mimeType: 'audio/mpeg',
         audioBase64: `data:audio/mpeg;base64,${base64Audio}`,
         chunksCount: validBuffers.length,
@@ -158,7 +227,7 @@ export default async function handler(req, res) {
   return res.status(200).json({
     success: false,
     fallback: 'local_speech_synthesis',
-    gender,
+    gender: safeGender,
     message: 'Activando síntesis offline de alta fidelidad en el dispositivo',
   });
 }

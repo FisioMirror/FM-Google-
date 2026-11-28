@@ -191,7 +191,10 @@ export function RegistroPacientePage() {
         return;
       }
     } catch {
-      // Allow fallback if network drops
+      turnstileRef.current?.reset();
+      setTurnstileToken(null);
+      toast.error('No se pudo verificar el CAPTCHA. Revisa tu conexión e inténtalo de nuevo.');
+      return;
     }
 
     const cleanToken = token.trim().toUpperCase();
@@ -278,6 +281,10 @@ export function RegistroPacientePage() {
                     setFullName('');
                     setEmail('');
                     setDiagnostico('');
+                    setTherapistName('');
+                    setTherapistEmail('');
+                    setTokenError(null);
+                    setValidationErrors({});
                   }}
                   className="w-full sm:w-auto"
                 >
@@ -323,7 +330,7 @@ export function RegistroPacientePage() {
         </div>
 
         {/* Step 2: Patient Registration Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
               Nombre Completo
@@ -419,12 +426,20 @@ export function RegistroPacientePage() {
           </div>
 
           {/* Cloudflare Turnstile */}
-          <TurnstileWidget
-            ref={turnstileRef}
-            action="register_paciente"
-            onVerify={(tok) => setTurnstileToken(tok)}
-            onExpire={() => setTurnstileToken(null)}
-          />
+          <div>
+            <TurnstileWidget
+              ref={turnstileRef}
+              action="register_paciente"
+              onVerify={(tok) => {
+                setTurnstileToken(tok);
+                clearFieldError('turnstileToken');
+              }}
+              onExpire={() => setTurnstileToken(null)}
+            />
+            {validationErrors.turnstileToken && (
+              <p className="mt-1 text-xs text-red-600 dark:text-red-400">{validationErrors.turnstileToken}</p>
+            )}
+          </div>
 
           <Button
             type="submit"

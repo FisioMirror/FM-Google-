@@ -784,6 +784,32 @@ if (profile) {
         const cleanEmail = email.toLowerCase().trim();
         const computedHash = await hashPassword(password);
 
+        const linkPatientToken = async (profileId: string) => {
+          if (!token) return;
+          try {
+            const cleanToken = token.trim().toUpperCase();
+            const { data: tokenData } = await supabase
+              .from('activation_tokens')
+              .select('id, terapeuta_id, is_used')
+              .eq('token', cleanToken)
+              .maybeSingle();
+
+            if (tokenData && !tokenData.is_used) {
+              if (tokenData.terapeuta_id) {
+                await supabase
+                  .from('pacientes_terapeutas')
+                  .upsert({ paciente_id: profileId, terapeuta_id: tokenData.terapeuta_id });
+              }
+              await supabase
+                .from('activation_tokens')
+                .update({ is_used: true, email_asignado: cleanEmail, paciente_id: profileId })
+                .eq('id', tokenData.id);
+            }
+          } catch (linkErr) {
+            console.warn('No se pudo vincular el token en el registro:', linkErr);
+          }
+        };
+
         try {
           // Intentar Edge function
           try {
@@ -800,6 +826,7 @@ if (profile) {
 
             const data = await res.json().catch(() => ({}));
             if (res.ok && data.success && data.user_id) {
+              await linkPatientToken(data.user_id);
               const profile = await fetchProfileById(data.user_id);
               if (profile) {
                 const { password_hash: _ph, ...cleanProfile } = profile as Profile & { password_hash?: string };
@@ -840,31 +867,7 @@ if (profile) {
             return false;
           }
 
-          // Vincular al terapeuta y consumir el token de activación (si se proveyó)
-          if (token) {
-            try {
-              const cleanToken = token.trim().toUpperCase();
-              const { data: tokenData } = await supabase
-                .from('activation_tokens')
-                .select('id, terapeuta_id, is_used')
-                .eq('token', cleanToken)
-                .maybeSingle();
-
-              if (tokenData && !tokenData.is_used) {
-                if (tokenData.terapeuta_id) {
-                  await supabase
-                    .from('pacientes_terapeutas')
-                    .upsert({ paciente_id: newId, terapeuta_id: tokenData.terapeuta_id });
-                }
-                await supabase
-                  .from('activation_tokens')
-                  .update({ is_used: true, email_asignado: cleanEmail, paciente_id: newId })
-                  .eq('id', tokenData.id);
-              }
-            } catch (linkErr) {
-              console.warn('No se pudo vincular el token en el registro:', linkErr);
-            }
-          }
+          await linkPatientToken(newId);
 
           const { password_hash: _ph2, ...cleanNew } = newProfile as Profile & { password_hash?: string };
           set({ user: cleanNew as Profile, storedAt: Date.now(), loading: false });

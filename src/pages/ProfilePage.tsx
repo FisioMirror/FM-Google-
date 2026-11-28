@@ -135,7 +135,15 @@ export function ProfilePage() {
   }, [user, editing]);
 
   const clearFieldError = (field: string) => {
-    setValidationErrors(prev => { const n = { ...prev }; delete n[field]; return n; });
+    const camel = field.replace(/_([a-z])/g, (_, l: string) => l.toUpperCase());
+    const snake = field.replace(/([A-Z])/g, (l: string) => '_' + l.toLowerCase());
+    setValidationErrors(prev => {
+      const n = { ...prev };
+      delete n[field];
+      delete n[camel];
+      delete n[snake];
+      return n;
+    });
   };
 
   // ---- Clinic name inline editing ----
@@ -232,7 +240,9 @@ export function ProfilePage() {
     const schema = isFisio ? fisioProfileSchema : patientProfileSchema;
     const result = schema.safeParse(form);
     if (!result.success) {
-      setValidationErrors(formatZodError(result.error));
+      const errs = formatZodError(result.error);
+      setValidationErrors(errs);
+      toast.error(Object.values(errs)[0] || 'Revisa los campos marcados');
       return;
     }
 
@@ -243,13 +253,16 @@ export function ProfilePage() {
       };
 
       if (isFisio) {
+        const parsedYear = form.anio_egreso ? parseInt(form.anio_egreso, 10) : NaN;
         updateData.especialidad = form.especialidad || null;
         updateData.universidad = form.universidad || null;
         updateData.cedula = form.cedula || null;
         updateData.colegiado_id = form.colegiado_id || null;
-        updateData.anio_egreso = form.anio_egreso ? parseInt(form.anio_egreso, 10) : null;
+        updateData.anio_egreso = Number.isFinite(parsedYear) ? parsedYear : null;
         updateData.telefono = form.telefono || null;
       } else {
+        const parsedHeight = form.estatura_cm ? parseInt(form.estatura_cm, 10) : NaN;
+        const parsedWeight = form.peso_kg ? parseFloat(form.peso_kg) : NaN;
         updateData.fecha_nacimiento = form.fecha_nacimiento || null;
         updateData.diagnostico = form.diagnostico || null;
         updateData.patologia = form.patologia || null;
@@ -266,8 +279,8 @@ export function ProfilePage() {
         updateData.tipo_sangre = form.tipo_sangre || null;
         updateData.ocupacion = form.ocupacion || null;
         updateData.nivel_actividad = form.nivel_actividad || null;
-        updateData.estatura_cm = form.estatura_cm ? parseInt(form.estatura_cm, 10) : null;
-        updateData.peso_kg = form.peso_kg ? parseFloat(form.peso_kg) : null;
+        updateData.estatura_cm = Number.isFinite(parsedHeight) ? parsedHeight : null;
+        updateData.peso_kg = Number.isFinite(parsedWeight) ? parsedWeight : null;
         updateData.es_menor_edad = form.es_menor_edad;
         updateData.contacto_emergencia_nombre = form.contacto_emergencia_nombre || null;
         updateData.contacto_emergencia_telefono = form.contacto_emergencia_telefono || null;
@@ -281,6 +294,7 @@ export function ProfilePage() {
       if (error) throw error;
 
       useAuthStore.setState({ user: { ...user, ...updateData } });
+      setValidationErrors({});
       toast.success('Perfil actualizado');
       setEditing(false);
     } catch {
@@ -441,17 +455,17 @@ export function ProfilePage() {
             <MedicalIcon name="clipboard" size={16} className="text-primary animate-breathe-icon" />
             {isFisio ? t('roles.physiotherapist') : t('roles.patient')}
           </div>
-          <div className="w-full space-y-2 mt-6">
+          <div className="w-full space-y-2 mt-6 min-w-0">
             {user?.email && (
-              <div className="p-3 bg-surface-container-low/60 rounded-2xl border divider-teal flex items-center gap-2 relative">
-                <Icon name="mail" size={18} className="text-outline" />
-                <span className="text-sm">{user.email}</span>
+              <div className="p-3 bg-surface-container-low/60 rounded-2xl border divider-teal flex items-center gap-2 relative min-w-0">
+                <Icon name="mail" size={18} className="text-outline shrink-0" />
+                <span className="text-sm truncate min-w-0 flex-1 text-left">{user.email}</span>
               </div>
             )}
             {user?.cedula && (
-              <div className="p-3 bg-surface-container-low/60 rounded-2xl border divider-teal flex items-center gap-2 relative">
-                <Icon name="badge" size={18} className="text-outline" />
-                <span className="text-sm">{user.cedula}</span>
+              <div className="p-3 bg-surface-container-low/60 rounded-2xl border divider-teal flex items-center gap-2 relative min-w-0">
+                <Icon name="badge" size={18} className="text-outline shrink-0" />
+                <span className="text-sm truncate min-w-0 flex-1 text-left">{user.cedula}</span>
               </div>
             )}
           </div>
@@ -472,7 +486,7 @@ export function ProfilePage() {
                 <GlassPanel className="p-6 rounded-[32px] card-glow-hover hover-lift accent-teal">
                   <div className="flex justify-between items-center mb-6">
                     <h3 className="font-headline-lg-mobile gradient-text-living font-bold">{t('profile.personalInfo')}</h3>
-                    <button onClick={() => setEditing(!editing)} className="flex items-center gap-2 text-primary font-bold text-sm hover-lift badge-teal px-3 py-1 rounded-full breathe-badge">
+                    <button onClick={() => { if (editing) setValidationErrors({}); setEditing(!editing); }} className="flex items-center gap-2 text-primary font-bold text-sm hover-lift badge-teal px-3 py-1 rounded-full breathe-badge">
                       <Icon name="edit" size={16} /> {editing ? t('common.cancel') : t('common.edit')}
                     </button>
                   </div>
@@ -1026,7 +1040,7 @@ export function ProfilePage() {
           <p className="text-sm text-on-surface-variant">{t('profile.signOutConfirmBody')}</p>
           <div className="flex gap-3 pt-2">
             <button onClick={() => setShowLogoutModal(false)} className="flex-1 px-6 py-3 rounded-xl bg-surface-variant/30 text-on-surface-variant font-bold hover:bg-surface-variant/50 transition-all">{t('common.cancel')}</button>
-            <button onClick={() => { setShowLogoutModal(false); supabase.auth.signOut(); }} className="flex-1 px-6 py-3 rounded-xl bg-error text-on-error font-bold hover:bg-error/90 transition-all">{t('profile.signOut2')}</button>
+            <button onClick={() => { setShowLogoutModal(false); useAuthStore.getState().signOut(); supabase.auth.signOut().catch(() => {}); }} className="flex-1 px-6 py-3 rounded-xl bg-error text-on-error font-bold hover:bg-error/90 transition-all">{t('profile.signOut2')}</button>
           </div>
         </div>
       </GlassModal>

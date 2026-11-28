@@ -2,8 +2,8 @@ import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Volume2, Play, Square, Sparkles, Key, Check, ChevronDown, User, Zap, Sliders, X } from 'lucide-react';
-import { humanVoice, getVoiceGender, setVoiceGender, getVoiceProvider, setVoiceProvider, getVoiceSpeed, setVoiceSpeed, getFishAudioKey, setFishAudioKey, type VoiceGender, type VoiceProvider } from '@/lib/humanVoice';
+import { Volume2, Play, Square, Sparkles, Check, ChevronDown, User, Zap, Sliders, X } from 'lucide-react';
+import { humanVoice, getVoiceGender, setVoiceGender, getVoiceProvider, setVoiceProvider, getVoiceSpeed, setVoiceSpeed, type VoiceGender, type VoiceProvider } from '@/lib/humanVoice';
 
 interface QuickVoiceSelectorProps {
   compact?: boolean;
@@ -17,12 +17,10 @@ export function QuickVoiceSelector({
   onVoiceChange,
 }: QuickVoiceSelectorProps) {
   const { t } = useTranslation();
-  const [_showKeyInput, setShowKeyInput] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [gender, setGenderState] = useState<VoiceGender>('male');
-  const [provider, setProviderState] = useState<VoiceProvider>('auto');
+  const [provider, setProviderState] = useState<VoiceProvider>('elevenlabs');
   const [speed, setSpeedState] = useState<number>(1.0);
-  const [fishKey, setFishKeyState] = useState<string>('');
   const [isPlayingTest, setIsPlayingTest] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [panelPos, setPanelPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
@@ -65,9 +63,6 @@ export function QuickVoiceSelector({
     setGenderState(getVoiceGender());
     setProviderState(getVoiceProvider());
     setSpeedState(getVoiceSpeed());
-    const storedKey = getFishAudioKey();
-    setFishKeyState(storedKey);
-    if (storedKey) setShowKeyInput(true);
   }, [isOpen]);
 
   const handleGenderSelect = (newGender: VoiceGender) => {
@@ -79,20 +74,12 @@ export function QuickVoiceSelector({
   const handleProviderSelect = (newProvider: VoiceProvider) => {
     setProviderState(newProvider);
     setVoiceProvider(newProvider);
-    if (newProvider === 'fish_audio') {
-      setShowKeyInput(true);
-    }
     onVoiceChange?.(gender, newProvider);
   };
 
   const handleSpeedSelect = (newSpeed: number) => {
     setSpeedState(newSpeed);
     setVoiceSpeed(newSpeed);
-  };
-
-  const handleKeySave = (key: string) => {
-    setFishKeyState(key);
-    setFishAudioKey(key);
   };
 
   const toggleTestAudio = () => {
@@ -140,7 +127,7 @@ export function QuickVoiceSelector({
             {gender === 'male' ? 'Dr. Physi (Masc.)' : 'Dra. Physi (Fem.)'}
           </span>
           <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded-full font-mono bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/20">
-            {provider === 'auto' ? 'Voz Neural' : provider === 'fish_audio' ? 'Fish Audio' : 'Offline'}
+            {provider === 'elevenlabs' || provider === 'auto' ? 'ElevenLabs · Eric' : provider === 'neural' ? 'Voz Neural' : 'Offline'}
           </span>
         </div>
 
@@ -241,52 +228,51 @@ export function QuickVoiceSelector({
                   <span>{t('qvs.engineProvider')}</span>
                 </label>
                 <div className="space-y-1.5">
-                  {/* Auto Neural Free */}
+                  {/* ElevenLabs — Eric (Predeterminada) */}
                   <button
                     type="button"
-                    onClick={() => handleProviderSelect('auto')}
+                    onClick={() => handleProviderSelect('elevenlabs')}
                     className={`w-full p-2.5 rounded-2xl border text-left flex items-start justify-between transition-all cursor-pointer ${
-                      provider === 'auto' || provider === 'neural'
+                      provider === 'elevenlabs' || provider === 'auto'
                         ? 'bg-teal-500/15 border-teal-500 text-teal-900 dark:text-teal-100 shadow-xs'
                         : 'bg-surface-container/50 border-outline-variant/20 hover:border-teal-500/30 text-on-surface'
                     }`}
                   >
                     <div className="pr-2 min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-bold">ElevenLabs — Eric (Physi)</span>
+                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                          {t('qvs.defaultBadge', 'Predeterminada')}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-on-surface-variant">
+                        Voz clínica natural de alta fidelidad con ElevenLabs (respaldo automático con Fish Audio y motor neuronal).
+                      </p>
+                    </div>
+                    {(provider === 'elevenlabs' || provider === 'auto') && (
+                      <Check className="size-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                    )}
+                  </button>
+
+                  {/* Neural Fallback */}
+                  <button
+                    type="button"
+                    onClick={() => handleProviderSelect('neural')}
+                    className={`w-full p-2.5 rounded-2xl border text-left flex items-start justify-between transition-all cursor-pointer ${
+                      provider === 'neural'
+                        ? 'bg-teal-500/15 border-teal-500 text-teal-900 dark:text-teal-100 shadow-xs'
+                        : 'bg-surface-container/50 border-outline-variant/20 hover:border-teal-500/30 text-on-surface'
+                    }`}
+                  >
+                    <div className="pr-2 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-xs font-bold break-words">{t('qvs.freeNeural')}</span>
                       </div>
                       <p className="text-[11px] text-on-surface-variant">
                         {t('qvs.freeNeuralDesc')}
                       </p>
                     </div>
-                    {(provider === 'auto' || provider === 'neural') && (
-                      <Check className="size-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
-                    )}
-                  </button>
-
-                  {/* Fish Audio */}
-                  <button
-                    type="button"
-                    onClick={() => handleProviderSelect('fish_audio')}
-                    className={`w-full p-2.5 rounded-2xl border text-left flex items-start justify-between transition-all cursor-pointer ${
-                      provider === 'fish_audio'
-                        ? 'bg-teal-500/15 border-teal-500 text-teal-900 dark:text-teal-100 shadow-xs'
-                        : 'bg-surface-container/50 border-outline-variant/20 hover:border-teal-500/30 text-on-surface'
-                    }`}
-                  >
-                    <div className="pr-2 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold">Fish Audio S2.1 Pro</span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
-                          {t('qvs.defaultBadge','Predeterminada')}
-                        </span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-blue-500/20 text-blue-700 dark:text-blue-300">
-                          {t('qvs.optionalKeyBadge','Clave opcional')}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-on-surface-variant">{t('qvs.fishDesc')}</p>
-                    </div>
-                    {provider === 'fish_audio' && (
+                    {provider === 'neural' && (
                       <Check className="size-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
                     )}
                   </button>
@@ -302,7 +288,7 @@ export function QuickVoiceSelector({
                     }`}
                   >
                     <div className="pr-2 min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-xs font-bold">{t('qvs.localSynth')}</span>
                         <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300">{t('qvs.offline')}</span>
                       </div>
@@ -313,28 +299,6 @@ export function QuickVoiceSelector({
                     )}
                   </button>
                 </div>
-
-                {/* Custom Fish Audio Key Input */}
-                {provider === 'fish_audio' && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    className="p-3 rounded-2xl bg-surface-container/60 border border-teal-500/20 space-y-1.5"
-                  >
-                    <label className="text-[11px] font-semibold text-on-surface flex items-center gap-1">
-                      <Key className="size-3 text-teal-600" />
-                      <span>{t('qvs.fishKey')}</span>
-                    </label>
-                    <input
-                      type="password"
-                      placeholder={t('qvs.keyPlaceholder')}
-                      value={fishKey}
-                      onChange={(e) => handleKeySave(e.target.value)}
-                      className="w-full px-3 py-1.5 text-xs rounded-xl bg-surface border border-outline-variant/30 focus:border-teal-500 focus:outline-hidden text-on-surface"
-                    />
-                    <p className="text-[10px] text-on-surface-variant">{t('qvs.fishKeyDesc')}</p>
-                  </motion.div>
-                )}
               </div>
 
               {/* 3. Ritmo y Velocidad */}

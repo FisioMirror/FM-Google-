@@ -454,16 +454,16 @@ export function PatientDetailPage() {
 
       {/* Patient Header Section */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6 p-6 rounded-3xl bg-surface/85 dark:bg-surface-container-low/70 border border-outline/15 shadow-sm">
-        <div className="flex items-center gap-4">
-          <div className="size-16 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white flex items-center justify-center text-2xl font-black shadow-md shadow-teal-500/20">
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="size-16 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white flex items-center justify-center text-2xl font-black shadow-md shadow-teal-500/20 shrink-0">
             {patient.full_name.charAt(0)}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl lg:text-3xl font-extrabold tracking-tight text-on-surface">
                 {patient.full_name}
               </h1>
-              <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-primary/10 text-primary border border-primary/20">
+              <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-primary/10 text-primary border border-primary/20 shrink-0">
                 {adherenceLevel}
               </span>
             </div>
@@ -1069,9 +1069,15 @@ export function PatientDetailPage() {
                     };
                     for (const [label, newValue] of Object.entries(ocrSuggestedChanges)) {
                       const dbField = fieldMap[label];
-                      if (dbField === 'estatura_cm') updates[dbField] = Math.min(250, Math.max(40, parseInt(newValue, 10) || 170));
-                      else if (dbField === 'peso_kg') updates[dbField] = Math.min(300, Math.max(2, parseFloat(newValue) || 70));
-                      else updates[dbField] = newValue;
+                      if (dbField === 'estatura_cm') {
+                        const n = parseInt(newValue, 10);
+                        if (Number.isFinite(n)) updates[dbField] = Math.min(250, Math.max(40, n));
+                      } else if (dbField === 'peso_kg') {
+                        const n = parseFloat(newValue);
+                        if (Number.isFinite(n)) updates[dbField] = Math.min(300, Math.max(2, n));
+                      } else {
+                        updates[dbField] = newValue;
+                      }
                     }
                     updates['updated_at'] = new Date().toISOString();
                     if (!isValidUUID(patient.id)) {

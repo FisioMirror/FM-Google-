@@ -1,13 +1,29 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
 import { apiDevPlugin } from './vite-api-plugin';
-export default defineConfig({
-  server: {
-    host: '0.0.0.0',
-    port: 3000,
-  },
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  for (const key of [
+    'ELEVENLABS_API_KEY',
+    'ELEVENLABS_ERIC_VOICE_ID',
+    'ELEVENLABS_FEMALE_VOICE_ID',
+    'FISH_AUDIO_API_KEY',
+    'FISH_AUDIO_MALE_VOICE_ID',
+    'FISH_AUDIO_FEMALE_VOICE_ID',
+  ]) {
+    if (env[key] && !process.env[key]) {
+      process.env[key] = env[key];
+    }
+  }
+
+  return {
+    server: {
+      host: '0.0.0.0',
+      port: 3000,
+    },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -200,4 +216,5 @@ export default defineConfig({
       },
     }),
   ],
+  };
 });

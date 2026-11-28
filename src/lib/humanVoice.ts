@@ -3,11 +3,11 @@
  * 
  * Features:
  * - Multi-Provider Cascade:
- *   1. Ultra-fast Online Humanized Neural Voice (<350ms streaming).
- *   2. Fish Audio S2.1 Pro (with custom user API key or environment key).
+ *   1. ElevenLabs TTS ("Eric" natural voice, server-configured key).
+ *   2. Ultra-fast Online Humanized Neural Voice (<350ms streaming fallback).
  *   3. Calibrated Local Speech Engine (SpeechSynthesis with warm therapist prosody & pitch shifting).
  * - Offline-first Resilience: Automatically detects connectivity and switches seamlessly.
- * - Male / Female Voice Persona Calibration: Male default (warm, reassuring, empathetic therapist tone)
+ * - Male / Female Voice Persona Calibration: Male default ("Eric" / Dr. Physi)
  *   with friendly prosody calibration tailored for medical & rehabilitation guidance.
  * - In-memory LRU Audio Cache: Instant (<5ms) playback for repeated exercise cues.
  * - Phonetic refinement (converts clinical acronyms like ROM, EVA, LCA, units, and removes markdown/emojis).
@@ -15,7 +15,7 @@
 
 export type VoiceMode = 'humanized' | 'device';
 export type VoiceGender = 'male' | 'female';
-export type VoiceProvider = 'auto' | 'neural' | 'fish_audio' | 'device';
+export type VoiceProvider = 'auto' | 'elevenlabs' | 'neural' | 'device';
 
 export interface HumanVoiceOptions {
   lang?: 'es' | 'pt' | 'en' | string;
@@ -66,8 +66,8 @@ export function setVoiceMode(mode: VoiceMode): void {
     const current = localStorage.getItem('fisio_voice_provider');
     if (mode === 'device') {
       localStorage.setItem('fisio_voice_provider', 'device');
-    } else if (!current || current === 'device' || current === 'auto') {
-      localStorage.setItem('fisio_voice_provider', 'fish_audio');
+    } else if (!current || current === 'device' || current === 'auto' || current === 'fish_audio') {
+      localStorage.setItem('fisio_voice_provider', 'elevenlabs');
     }
   }
 }
@@ -76,9 +76,9 @@ export function setVoiceMode(mode: VoiceMode): void {
  * Gets the current preferred voice gender persona ('male' warm therapist by default, or 'female').
  */
 export function getVoiceGender(): VoiceGender {
-  if (typeof localStorage === 'undefined') return 'female';
+  if (typeof localStorage === 'undefined') return 'male';
   const stored = localStorage.getItem('fisio_voice_gender');
-  return stored === 'male' ? 'male' : 'female';
+  return stored === 'female' ? 'female' : 'male';
 }
 
 /**
@@ -91,18 +91,20 @@ export function setVoiceGender(gender: VoiceGender): void {
 }
 
 /**
- * Gets the active voice synthesis provider ('auto', 'neural', 'fish_audio', 'device').
+ * Gets the active voice synthesis provider ('auto', 'elevenlabs', 'neural', 'device').
  */
 export function getVoiceProvider(): VoiceProvider {
-  if (typeof localStorage === 'undefined') return 'fish_audio';
+  if (typeof localStorage === 'undefined') return 'elevenlabs';
   if (localStorage.getItem('fisio_voice_mode') === 'device') return 'device';
-  const stored = localStorage.getItem('fisio_voice_provider') as VoiceProvider;
-  // Fish Audio es el proveedor predeterminado absoluto; 'device' solo se usa
-  // cuando el modo de voz activo es local (ver más arriba).
-  if (stored && ['auto', 'neural', 'fish_audio'].includes(stored)) {
-    return stored;
+  const stored = localStorage.getItem('fisio_voice_provider');
+  if (stored === 'fish_audio') {
+    localStorage.setItem('fisio_voice_provider', 'elevenlabs');
+    return 'elevenlabs';
   }
-  return 'fish_audio';
+  if (stored && ['auto', 'elevenlabs', 'neural'].includes(stored)) {
+    return stored as VoiceProvider;
+  }
+  return 'elevenlabs';
 }
 
 /**
@@ -111,23 +113,6 @@ export function getVoiceProvider(): VoiceProvider {
 export function setVoiceProvider(provider: VoiceProvider): void {
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem('fisio_voice_provider', provider);
-  }
-}
-
-/**
- * Gets the custom user Fish Audio API key if configured.
- */
-export function getFishAudioKey(): string {
-  if (typeof localStorage === 'undefined') return '';
-  return localStorage.getItem('fisio_fish_audio_key') || '';
-}
-
-/**
- * Sets or clears the custom user Fish Audio API key.
- */
-export function setFishAudioKey(key: string): void {
-  if (typeof localStorage !== 'undefined') {
-    localStorage.setItem('fisio_fish_audio_key', key.trim());
   }
 }
 
@@ -375,8 +360,6 @@ export function speakHumanVoice(
     }
   }, 7000);
 
-  const customFishKey = getFishAudioKey();
-
   fetch('/api/synthesize-speech', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -385,7 +368,6 @@ export function speakHumanVoice(
       lang,
       gender,
       provider,
-      fishApiKey: customFishKey,
       pitch: options.pitch,
       rate: options.rate,
     }),
@@ -557,10 +539,6 @@ export const humanVoice = {
   setProvider: setVoiceProvider,
   getVoiceProvider,
   setVoiceProvider,
-  getFishKey: getFishAudioKey,
-  setFishKey: setFishAudioKey,
-  getFishAudioKey,
-  setFishAudioKey,
   getSpeed: getVoiceSpeed,
   setSpeed: setVoiceSpeed,
   getVoiceSpeed,

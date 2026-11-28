@@ -38,24 +38,24 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
           {
             label: 'El token no funciona',
             answer:
-              'Verifica que el token no haya sido usado ni haya vencido. Si el paciente ya se registró con ese código, generá uno nuevo: los tokens son de un solo uso.',
+              'Verifica que el token no haya sido usado ni haya vencido. Si el paciente ya se registró con ese código, genera uno nuevo: los tokens son de un solo uso.',
           },
           {
             label: '¿Cuánto dura un token?',
             answer:
-              'El token permanece válido hasta que el paciente lo canjea o lo revocás manualmente desde la misma pantalla de Gestión de Tokens.',
+              'El token permanece válido hasta que el paciente lo canjea o lo revocas manualmente desde la misma pantalla de Gestión de Tokens.',
           },
         ],
       },
       {
         label: 'Cargar datos con OCR',
         answer:
-          'Abrí **Herramientas → Escáner OCR**, cargá una foto nítida de la receta o informe y el sistema extraerá diagnóstico, zona anatómica y precauciones para autocompletar la ficha.',
+          'Abre **Herramientas → Escáner OCR**, carga una foto nítida de la receta o informe y el sistema extraerá diagnóstico, zona anatómica y precauciones para autocompletar la ficha.',
       },
       {
         label: 'Ver la ficha rápida',
         answer:
-          'En el directorio de **Pacientes**, tocá directamente la tarjeta de un paciente: se abre la **Ficha Rápida** con estado clínico, progreso, sesiones y última actividad, sin salir de la lista.',
+          'En el directorio de **Pacientes**, toca directamente la tarjeta de un paciente: se abre la **Ficha Rápida** con estado clínico, progreso, sesiones y última actividad, sin salir de la lista.',
       },
     ],
   },
@@ -82,7 +82,7 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
       {
         label: 'Definir vigencia (desde/hasta)',
         answer:
-          'Al asignar la rutina podés fijar un **rango de fechas**: `Desde` y `Hasta`. La rutina queda activa solo dentro de ese período y, al vencer, se marca automáticamente como finalizada.',
+          'Al asignar la rutina puedes fijar un **rango de fechas**: `Desde` y `Hasta`. La rutina queda activa solo dentro de ese período y, al vencer, se marca automáticamente como finalizada.',
         followUps: [
           {
             label: '¿Qué pasa al vencer?',
@@ -106,7 +106,7 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
       {
         label: 'Ajustar series y repeticiones',
         answer:
-          'En el mismo modal de asignación podés editar series, repeticiones, tiempo de sostén y descanso por ejercicio, además de agregar notas clínicas que verá el paciente.',
+          'En el mismo modal de asignación puedes editar series, repeticiones, tiempo de sostén y descanso por ejercicio, además de agregar notas clínicas que verá el paciente.',
       },
     ],
   },
@@ -189,14 +189,14 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
           {
             label: 'El 3D muestra otro movimiento',
             answer:
-              'Revisá que el campo **articulación** del ejercicio esté cargado con un valor válido (hombro, codo, rodilla, cadera, tobillo, columna). Sin ese dato el sistema no adivina: usa el preset neutro.',
+              'Revisa que el campo **articulación** del ejercicio esté cargado con un valor válido (hombro, codo, rodilla, cadera, tobillo, columna). Sin ese dato el sistema no adivina: usa el preset neutro.',
           },
         ],
       },
       {
         label: 'Filtrar por zona corporal',
         answer:
-          'En la lista de ejercicios del paciente podés filtrar por zona anatómica (codo, hombro, rodilla, cadera, etc.) para ver solo lo asignado a esa región.',
+          'En la lista de ejercicios del paciente puedes filtrar por zona anatómica (codo, hombro, rodilla, cadera, etc.) para ver solo lo asignado a esa región.',
       },
     ],
   },
@@ -210,7 +210,7 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
       {
         label: 'Cuenta repeticiones de más',
         answer:
-          'Verificá iluminación frontal y que el cuerpo completo entre en cuadro a unos 2 metros. Si persiste, ajustá la sensibilidad desde la configuración del Espejo AR.',
+          'Verifica iluminación frontal y que el cuerpo completo entre en cuadro a unos 2 metros. Si persiste, ajusta la sensibilidad desde la configuración del Espejo AR.',
         followUps: [
           {
             label: 'Ajustar sensibilidad',
@@ -222,26 +222,26 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
       {
         label: 'No detecta mi cuerpo',
         answer:
-          'Asegurate de tener buena luz frontal, ropa que contraste con el fondo y la cámara a la altura del torso. Evitá contraluz y fondos con movimiento.',
+          'Asegúrate de tener buena luz frontal, ropa que contraste con el fondo y la cámara a la altura del torso. Evita contraluz y fondos con movimiento.',
       },
     ],
   },
   {
     category: 'Voz',
-    keywords: ['voz', 'audio', 'fish audio', 'narrador', 'hablar', 'tts', 'silencio'],
+    keywords: ['voz', 'audio', 'elevenlabs', 'eric', 'narrador', 'hablar', 'tts', 'silencio'],
     question: '¿Cómo cambio la voz de Physi?',
     answer:
-      'En el selector de voz (botón con ícono de volumen) podés elegir voz femenina o masculina, velocidad y proveedor. **Fish Audio** es el proveedor por defecto por su calidad natural.',
+      'En el selector de voz (botón con ícono de volumen) puedes elegir entre la voz **ElevenLabs — Eric (Physi)**, voz neuronal o síntesis local offline, además de ajustar la velocidad.',
     followUps: [
       {
         label: 'No suena / se queda en silencio',
         answer:
-          'Si Fish Audio no responde por red, el sistema cae a un modo offline controlado. Revisá tu conexión y volvé a pulsar el botón de reproducir.',
+          'Si ElevenLabs no responde por red, el sistema cae automáticamente a respaldo neuronal o síntesis local offline. Revisa tu conexión y vuelve a pulsar el botón de reproducir.',
       },
       {
-        label: 'Cambiar a voz masculina',
+        label: 'Cambiar modo de voz',
         answer:
-          'En el mismo selector elegí **Dr. Physi (Masc.)**. La preferencia se guarda y se aplica a todas las respuestas de voz.',
+          'En el mismo selector elige **ElevenLabs — Eric (Physi)** o **Voz Neuronal (Respaldo)**. La preferencia se guarda y se aplica a todas las respuestas de voz.',
       },
     ],
   },
@@ -250,7 +250,7 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
     keywords: ['zurdo', 'diestro', 'modo oscuro', 'tema', 'preferencias', 'mano', 'idioma'],
     question: '¿Cómo configuro zurdo/diestro, tema e idioma?',
     answer:
-      'En **Configuración** encontrás el selector de **mano dominante** (zurdo/diestro), el tema claro/oscuro y el idioma (ES/EN/PT). La preferencia de mano espeja menús laterales, FABs y menús flotantes.',
+      'En **Configuración** encuentras el selector de **mano dominante** (zurdo/diestro), el tema claro/oscuro y el idioma (ES/EN/PT). La preferencia de mano espeja menús laterales, FABs y menús flotantes.',
     followUps: [
       {
         label: '¿Qué se espeja con zurdo?',
@@ -274,12 +274,12 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
       '2. **Subaguda** — recuperación progresiva de rango y fuerza inicial.\n' +
       '3. **Remodelación** — carga y tejido: fuerza, resistencia y control motor.\n' +
       '4. **Funcional** — gesto deportivo o actividad de la vida diaria.\n\n' +
-      'Al asignar una rutina elegís la fase y el sistema ajusta la progresión sugerida.',
+      'Al asignar una rutina eliges la fase y el sistema ajusta la progresión sugerida.',
     followUps: [
       {
         label: '¿Cómo cambio la fase de un paciente?',
         answer:
-          'En la ficha del paciente → **Rutinas** → elegí la rutina y cambia la **fase** en el selector. La fase se guarda con la asignación y aparece en el panel del paciente.',
+          'En la ficha del paciente → **Rutinas** → elige la rutina y cambia la **fase** en el selector. La fase se guarda con la asignación y aparece en el panel del paciente.',
         followUps: [
           {
             label: '¿La fase afecta los ejercicios?',
@@ -291,7 +291,7 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
       {
         label: '¿Puedo asignar fechas desde/hasta?',
         answer:
-          'Sí. En el modal de asignación definí **desde** y **hasta**; la rutina se muestra al paciente solo dentro de ese rango y el calendario clínico refleja el período.',
+          'Sí. En el modal de asignación define **desde** y **hasta**; la rutina se muestra al paciente solo dentro de ese rango y el calendario clínico refleja el período.',
       },
     ],
   },
@@ -308,12 +308,12 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
       {
         label: '¿Dónde registro la incidencia?',
         answer:
-          'En el **feed clínico** del paciente (ficha → Actividad) podés anotar la incidencia con fecha y detalle; queda en el historial exportable.',
+          'En el **feed clínico** del paciente (ficha → Actividad) puedes anotar la incidencia con fecha y detalle; queda en el historial exportable.',
       },
       {
         label: '¿Cómo ajusto la intensidad?',
         answer:
-          'Editá la asignación: bajá series/repeticiones, reducí rango o cambiá a una variante asistida. Si es recurrente, retrocedé una fase.',
+          'Edita la asignación: baja series/repeticiones, reduce el rango o cambia a una variante asistida. Si es recurrente, retrocede una fase.',
       },
     ],
   },
@@ -323,7 +323,7 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
     question: '¿Cómo mido y mejoro la adherencia del paciente?',
     answer:
       'La ficha muestra el porcentaje de **adherencia** calculado sobre sesiones completadas vs. programadas.\n\n' +
-      'Para mejorarla: acortá sesiones, priorizá 3-4 ejercicios clave, activá recordatorios y revisá el progreso semanal con el paciente.',
+      'Para mejorarla: acorta sesiones, prioriza 3-4 ejercicios clave, activa recordatorios y revisa el progreso semanal con el paciente.',
     followUps: [
       {
         label: '¿De dónde sale el porcentaje?',
@@ -347,12 +347,12 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
       '2. Luz frontal suficiente, sin contraluz fuerte.\n' +
       '3. Ropa que contraste con el fondo.\n' +
       '4. Dispositivo estable y cámara sin obstrucciones.\n\n' +
-      'Si la detección sigue inestable, reducí la complejidad del ejercicio o bajá la resolución de la cámara.',
+      'Si la detección sigue inestable, reduce la complejidad del ejercicio o baja la resolución de la cámara.',
     followUps: [
       {
         label: 'El esqueleto tiembla o salta',
         answer:
-          'Suele ser poca luz o fondo con movimiento. El sistema suaviza las articulaciones con filtro temporal; si persiste, acercate un poco y evitá ropa holgada.',
+          'Suele ser poca luz o fondo con movimiento. El sistema suaviza las articulaciones con filtro temporal; si persiste, acércate un poco y evita ropa holgada.',
       },
       {
         label: '¿Funciona sin internet?',
@@ -366,13 +366,13 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
     keywords: ['exportar', 'informe', 'reporte', 'pdf', 'calendario', 'descargar', 'imprimir'],
     question: '¿Cómo exporto el informe o el calendario de un paciente?',
     answer:
-      'En la ficha del paciente usá el botón de **exportar calendario** (genera un .ics con las sesiones) o el **informe** con el resumen de progreso, adherencia y actividad clínica.\n\n' +
+      'En la ficha del paciente usa el botón de **exportar calendario** (genera un .ics con las sesiones) o el **informe** con el resumen de progreso, adherencia y actividad clínica.\n\n' +
       'Los datos salen de las sesiones registradas; si un período no tiene registros, el informe lo indica en lugar de rellenar con datos simulados.',
     followUps: [
       {
         label: '¿El .ics sirve en Google Calendar?',
         answer:
-          'Sí: es un calendario estándar iCalendar. Importalo en Google Calendar, Apple Calendar u Outlook.',
+          'Sí: es un calendario estándar iCalendar. Impórtalo en Google Calendar, Apple Calendar u Outlook.',
       },
     ],
   },
@@ -387,7 +387,7 @@ export const PHYSI_FAQS_FISIO: FAQ[] = [
       {
         label: '¿Puedo instalar la app?',
         answer:
-          'Sí. Desde el navegador elegí **Instalar aplicación** (o el aviso de instalación de la app). Queda como icono en el teléfono y abre sin barra del navegador.',
+          'Sí. Desde el navegador elige **Instalar aplicación** (o el aviso de instalación de la app). Queda como icono en el teléfono y abre sin barra del navegador.',
       },
     ],
   },
@@ -465,14 +465,14 @@ export const PHYSI_FAQS_PATIENT: FAQ[] = [
           {
             label: 'Contactar a mi fisioterapeuta',
             answer:
-              'Usá el botón de **Contacto Rápido** en la barra superior para llamar o escribir por WhatsApp a tu fisioterapeuta asignado.',
+              'Usa el botón de **Contacto Rápido** en la barra superior para llamar o escribir por WhatsApp a tu fisioterapeuta asignado.',
           },
         ],
       },
       {
         label: '¿Cuánto dura la sesión?',
         answer:
-          'La duración depende de los ejercicios prescritos. La app te muestra el progreso por ejercicio y te avisa cuando completás la sesión.',
+          'La duración depende de los ejercicios prescritos. La app te muestra el progreso por ejercicio y te avisa cuando completas la sesión.',
       },
     ],
   },
@@ -508,17 +508,17 @@ export const PHYSI_FAQS_PATIENT: FAQ[] = [
       {
         label: 'Dolor leve (1-3/10)',
         answer:
-          'Un dolor leve que no aumenta durante el movimiento suele ser aceptable. Bajá la intensidad, reducí el rango y registrá el valor en la escala EVA al terminar.',
+          'Un dolor leve que no aumenta durante el movimiento suele ser aceptable. Baja la intensidad, reduce el rango y registra el valor en la escala EVA al terminar.',
       },
       {
         label: 'Dolor moderado o agudo (4+/10)',
         answer:
-          'Detené la sesión de inmediato, no fuerces el rango y avisá a tu fisioterapeuta por el botón de contacto. Registrá el dolor en la escala EVA para que quede en tu expediente.',
+          'Detén la sesión de inmediato, no fuerces el rango y avisa a tu fisioterapeuta por el botón de contacto. Registra el dolor en la escala EVA para que quede en tu expediente.',
         followUps: [
           {
             label: '¿Debo ir a una guardia?',
             answer:
-              'Si el dolor es intenso, aparece hinchazón repentina, pérdida de fuerza o no podés apoyar el miembro, buscá atención médica. La app no reemplaza una consulta presencial.',
+              'Si el dolor es intenso, aparece hinchazón repentina, pérdida de fuerza o no puedes apoyar el miembro, busca atención médica. La app no reemplaza una consulta presencial.',
           },
         ],
       },
@@ -529,12 +529,12 @@ export const PHYSI_FAQS_PATIENT: FAQ[] = [
     keywords: ['contrasena', 'clave', 'cuenta', 'perfil', 'datos', 'email', 'correo'],
     question: '¿Cómo edito mis datos de perfil?',
     answer:
-      'Entrá a **Perfil** desde el menú y edita tus datos personales. Los cambios se guardan en tu cuenta y se reflejan en tu expediente clínico.',
+      'Entra a **Perfil** desde el menú y edita tus datos personales. Los cambios se guardan en tu cuenta y se reflejan en tu expediente clínico.',
     followUps: [
       {
         label: 'Cambiar contraseña',
         answer:
-          'Desde **Configuración → Seguridad** podés actualizar tu contraseña. Si la olvidaste, usá la opción de recuperación en la pantalla de inicio de sesión.',
+          'Desde **Configuración → Seguridad** puedes actualizar tu contraseña. Si la olvidaste, usa la opción de recuperación en la pantalla de inicio de sesión.',
       },
       {
         label: 'Cambiar idioma o tema',
@@ -548,15 +548,15 @@ export const PHYSI_FAQS_PATIENT: FAQ[] = [
     keywords: ['dolor', 'duele', 'molestia', 'parar', 'detener', 'lastima'],
     question: '¿Qué hago si un ejercicio me duele?',
     answer:
-      'Detené el ejercicio si el dolor es agudo, punzante o aumenta mientras te movés.\n\n' +
-      '1. No fuerces el rango: trabajá hasta donde no haya dolor.\n' +
-      '2. Anotá qué ejercicio y en qué momento apareció.\n' +
-      '3. Avisá a tu fisioterapeuta desde el chat o en la próxima sesión.',
+      'Detén el ejercicio si el dolor es agudo, punzante o aumenta mientras te mueves.\n\n' +
+      '1. No fuerces el rango: trabaja hasta donde no haya dolor.\n' +
+      '2. Anota qué ejercicio y en qué momento apareció.\n' +
+      '3. Avisa a tu fisioterapeuta desde el chat o en la próxima sesión.',
     followUps: [
       {
         label: '¿Molestia leve es normal?',
         answer:
-          'Una molestia leve (≤3/10) que aparece al final de la serie y cede en minutos suele ser normal al empezar. Si dura horas o aparece en reposo, consultá.',
+          'Una molestia leve (≤3/10) que aparece al final de la serie y cede en minutos suele ser normal al empezar. Si dura horas o aparece en reposo, consulta.',
       },
     ],
   },
@@ -571,7 +571,7 @@ export const PHYSI_FAQS_PATIENT: FAQ[] = [
       {
         label: '¿Cómo mantengo la racha?',
         answer:
-          'Completá al menos una sesión por día. Las sesiones cortas también cuentan: mejor 5 minutos constantes que una sesión larga aislada.',
+          'Completa al menos una sesión por día. Las sesiones cortas también cuentan: mejor 5 minutos constantes que una sesión larga aislada.',
       },
     ],
   },

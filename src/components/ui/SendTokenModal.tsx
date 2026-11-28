@@ -20,6 +20,7 @@ import { useToast } from './toastApi';
 import { supabase } from '../../lib/supabase';
 import { useAuthStore } from '../../stores/authStore';
 import { notifyTokenCreated } from '../../lib/notificationService';
+import { emailSchema, phoneSchema } from '../../lib/validation';
 
 export interface SendTokenModalProps {
   open?: boolean;
@@ -58,6 +59,8 @@ export function SendTokenModal({
   );
   const [copied, setCopied] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
 
   // Load therapist's phone and patient's data from Supabase if not prefilled
   const fetchAssociatedData = useCallback(async () => {
@@ -110,6 +113,8 @@ export function SendTokenModal({
 
   useEffect(() => {
     if (isModalOpen) {
+      setEmailError(null);
+      setPhoneError(null);
       fetchAssociatedData();
     }
   }, [isModalOpen, fetchAssociatedData]);
@@ -148,7 +153,7 @@ ${senderEmail ? `• Correo de contacto: ${senderEmail}\n` : ''}${effectiveSende
 Saludos cordiales,
 Equipo FisioMirror`;
 
-  const smsText = `FisioMirror: Hola ${recipientName || 'paciente'}, ${senderName} te asigno tu rutina. Tu TOKEN es: ${token}. Activa tu plan en: ${activationLink} ${effectiveSenderPhone ? `(Contacto Dr: ${effectiveSenderPhone})` : ''}`;
+  const smsText = `FisioMirror: Hola ${recipientName || 'paciente'}, ${senderName} te asignó tu rutina. Tu TOKEN es: ${token}. Activa tu plan en: ${activationLink} ${effectiveSenderPhone ? `(Contacto Dr: ${effectiveSenderPhone})` : ''}`;
 
   const triggerLink = (url: string, target = '_self') => {
     try {
@@ -176,19 +181,23 @@ Equipo FisioMirror`;
 
   // 1. Abrir en gestor de correo del dispositivo (mailto:)
   const handleOpenNativeMail = () => {
-    if (!email.trim() || !email.includes('@')) {
-      toast.error('Por favor ingresa un correo electrónico válido para el paciente');
+    const emailRes = emailSchema.safeParse(email);
+    if (!emailRes.success) {
+      const msg = emailRes.error.issues[0]?.message || 'Por favor ingresa un correo electrónico válido para el paciente';
+      setEmailError(msg);
+      toast.error(msg);
       return;
     }
+    setEmailError(null);
 
     const ccParam = senderEmail ? `&cc=${encodeURIComponent(senderEmail)}` : '';
-    const mailtoUrl = `mailto:${encodeURIComponent(email.trim())}?subject=${encodeURIComponent(
+    const mailtoUrl = `mailto:${encodeURIComponent(emailRes.data)}?subject=${encodeURIComponent(
       emailSubject
     )}${ccParam}&body=${encodeURIComponent(messageBody)}`;
 
     triggerLink(mailtoUrl);
 
-    toast.success(`Abriendo aplicación de correo para ${email}`, {
+    toast.success(`Abriendo aplicación de correo para ${emailRes.data}`, {
       description: 'Se preparó el mensaje con el token y las instrucciones de acceso.',
     });
     onClose();
@@ -196,10 +205,14 @@ Equipo FisioMirror`;
 
   // 2. Envío Automático Inteligente (Resend Dominio Verificado -> Respaldo SMTP)
   const handleSendUnifiedEmail = async () => {
-    if (!email.trim() || !email.includes('@')) {
-      toast.error('Por favor ingresa un correo electrónico válido para el paciente');
+    const emailRes = emailSchema.safeParse(email);
+    if (!emailRes.success) {
+      const msg = emailRes.error.issues[0]?.message || 'Por favor ingresa un correo electrónico válido para el paciente';
+      setEmailError(msg);
+      toast.error(msg);
       return;
     }
+    setEmailError(null);
 
     setSendingEmail(true);
     const cleanEmail = email.trim().toLowerCase();
@@ -316,6 +329,16 @@ Equipo FisioMirror`;
 
   // 3. Enviar por WhatsApp
   const handleSendWhatsApp = () => {
+    if (phone.trim()) {
+      const phoneRes = phoneSchema.safeParse(phone);
+      if (!phoneRes.success) {
+        const msg = phoneRes.error.issues[0]?.message || 'Ingresa un número de WhatsApp válido';
+        setPhoneError(msg);
+        toast.error(msg);
+        return;
+      }
+    }
+    setPhoneError(null);
     const cleanPhone = phone.replace(/[^0-9]/g, '');
     const waUrl = cleanPhone
       ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(messageBody)}`
@@ -327,10 +350,14 @@ Equipo FisioMirror`;
 
   // 4. Enviar por SMS nativo
   const handleSendSMS = () => {
-    if (!phone.trim()) {
-      toast.error('Por favor ingresa un número de teléfono para el paciente');
+    const phoneRes = phoneSchema.safeParse(phone);
+    if (!phoneRes.success) {
+      const msg = phoneRes.error.issues[0]?.message || 'Por favor ingresa un número de teléfono válido para el paciente';
+      setPhoneError(msg);
+      toast.error(msg);
       return;
     }
+    setPhoneError(null);
     const cleanPhone = phone.replace(/[^0-9+]/g, '');
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
     const sep = isIOS ? '&' : '?';
@@ -426,10 +453,10 @@ Equipo FisioMirror`;
             </div>
 
             {/* Channels Tabs */}
-            <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-slate-800/70 p-1 rounded-2xl">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 bg-slate-100 dark:bg-slate-800/70 p-1 rounded-2xl">
               <button
                 type="button"
-                onClick={() => setChannel('email')}
+                onClick={() => { setChannel('email'); setEmailError(null); setPhoneError(null); }}
                 className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
                   channel === 'email'
                     ? 'bg-white dark:bg-slate-700 text-teal-700 dark:text-teal-300 shadow-xs'
@@ -442,7 +469,7 @@ Equipo FisioMirror`;
 
               <button
                 type="button"
-                onClick={() => setChannel('whatsapp')}
+                onClick={() => { setChannel('whatsapp'); setEmailError(null); setPhoneError(null); }}
                 className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
                   channel === 'whatsapp'
                     ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-xs'
@@ -455,7 +482,7 @@ Equipo FisioMirror`;
 
               <button
                 type="button"
-                onClick={() => setChannel('sms')}
+                onClick={() => { setChannel('sms'); setEmailError(null); setPhoneError(null); }}
                 className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
                   channel === 'sms'
                     ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-xs'
@@ -477,11 +504,16 @@ Equipo FisioMirror`;
                     <input
                       type="email"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => { setEmail(e.target.value); if (emailError) setEmailError(null); }}
                       placeholder="paciente@correo.com"
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20"
+                      className={`w-full pl-10 pr-4 py-2.5 rounded-xl text-xs border bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 ${
+                        emailError
+                          ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20'
+                          : 'border-slate-200 dark:border-slate-700 focus:border-teal-600 focus:ring-teal-600/20'
+                      }`}
                     />
                   </div>
+                  {emailError && <p className="text-xs text-red-500 mt-1">{emailError}</p>}
                 </div>
 
                 {/* Spam Reminder & Feature Box */}
@@ -514,11 +546,16 @@ Equipo FisioMirror`;
                     <input
                       type="tel"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
+                      onChange={(e) => { setPhone(e.target.value); if (phoneError) setPhoneError(null); }}
                       placeholder="+34 612 345 678"
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+                      className={`w-full pl-10 pr-4 py-2.5 rounded-xl text-xs border bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 ${
+                        phoneError
+                          ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20'
+                          : 'border-slate-200 dark:border-slate-700 focus:border-emerald-600 focus:ring-emerald-600/20'
+                      }`}
                     />
                   </div>
+                  {phoneError && <p className="text-xs text-red-500 mt-1">{phoneError}</p>}
                 </div>
 
                 <div>
@@ -540,11 +577,16 @@ Equipo FisioMirror`;
                     <input
                       type="tel"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
+                      onChange={(e) => { setPhone(e.target.value); if (phoneError) setPhoneError(null); }}
                       placeholder="+34 612 345 678"
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+                      className={`w-full pl-10 pr-4 py-2.5 rounded-xl text-xs border bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 ${
+                        phoneError
+                          ? 'border-red-500 focus:border-red-500 focus:ring-red-500/20'
+                          : 'border-slate-200 dark:border-slate-700 focus:border-blue-600 focus:ring-blue-600/20'
+                      }`}
                     />
                   </div>
+                  {phoneError && <p className="text-xs text-red-500 mt-1">{phoneError}</p>}
                 </div>
 
                 <div>

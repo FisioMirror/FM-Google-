@@ -273,6 +273,7 @@ export function ExercisesPage() {
   const [assignStart, setAssignStart] = useState(() => new Date().toISOString().split('T')[0]);
   const [assignEnd, setAssignEnd] = useState(() => { const d = new Date(); d.setDate(d.getDate() + 28); return d.toISOString().split('T')[0]; });
 
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [form, setForm] = useState({
     nombre: '',
     descripcion: '',
@@ -403,9 +404,15 @@ export function ExercisesPage() {
   };
 
   const openAssignModal = (ex: Exercise) => {
+    const today = new Date().toISOString().split('T')[0];
+    const inFourWeeks = new Date();
+    inFourWeeks.setDate(inFourWeeks.getDate() + 28);
     setAssignExercise(ex);
     setSelectedPatientId(null);
     setPatientSearch('');
+    setAssignFase('Aguda');
+    setAssignStart(today);
+    setAssignEnd(inFourWeeks.toISOString().split('T')[0]);
     loadPatients();
   };
 
@@ -414,8 +421,12 @@ export function ExercisesPage() {
       toast.error('Selecciona un paciente');
       return;
     }
-    if (!user) {
-      toast.error('Sesión no válida. Volvé a iniciar sesión.');
+    if (!user?.id) {
+      toast.error('Sesión no válida. Vuelve a iniciar sesión.');
+      return;
+    }
+    if (assignEnd && assignStart && assignEnd < assignStart) {
+      toast.error('La fecha de fin no puede ser anterior a la de inicio');
       return;
     }
     setAssigning(true);
@@ -501,6 +512,7 @@ export function ExercisesPage() {
 
   const openCreate = () => {
     setEditing(null);
+    setFormErrors({});
     setForm({
       nombre: '',
       descripcion: '',
@@ -520,6 +532,7 @@ export function ExercisesPage() {
 
   const openEdit = (ex: Exercise) => {
     setEditing(ex);
+    setFormErrors({});
     setForm({
       nombre: ex.nombre,
       descripcion: ex.descripcion ?? '',
@@ -538,10 +551,31 @@ export function ExercisesPage() {
   };
 
   const saveExercise = async () => {
-    if (!form.nombre.trim()) {
-      toast.error('El nombre es requerido');
+    const errs: Record<string, string> = {};
+    const trimmedName = form.nombre.trim();
+    if (trimmedName.length < 2) {
+      errs.nombre = 'El nombre debe tener al menos 2 caracteres';
+    } else if (trimmedName.length > 100) {
+      errs.nombre = 'El nombre no puede exceder 100 caracteres';
+    }
+    if (!Number.isFinite(form.series) || form.series < 1 || form.series > 6) {
+      errs.series = 'Las series deben estar entre 1 y 6';
+    }
+    if (!Number.isFinite(form.repeticiones) || form.repeticiones < 1 || form.repeticiones > 30) {
+      errs.repeticiones = 'Las repeticiones deben estar entre 1 y 30';
+    }
+    if (!Number.isFinite(form.angulo_objetivo) || form.angulo_objetivo < 0 || form.angulo_objetivo > 180) {
+      errs.angulo_objetivo = 'El rango articular debe estar entre 0° y 180°';
+    }
+    if (!Number.isFinite(form.duracion_segundos) || form.duracion_segundos < 1 || form.duracion_segundos > 7200) {
+      errs.duracion_segundos = 'La duración debe estar entre 1 y 7200 segundos';
+    }
+    if (Object.keys(errs).length > 0) {
+      setFormErrors(errs);
+      toast.error(Object.values(errs)[0]);
       return;
     }
+    setFormErrors({});
     try {
       if (editing) {
         const { error } = await supabase
@@ -1259,7 +1293,7 @@ export function ExercisesPage() {
                 ))}
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label className="block">
                 <span className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">{t('exs.dateFrom', 'Desde')}</span>
                 <input type="date" value={assignStart} onChange={(e) => setAssignStart(e.target.value)}
@@ -1338,10 +1372,17 @@ export function ExercisesPage() {
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">{t('ex.exerciseName')}</label>
                   <input
                     value={form.nombre}
-                    onChange={(e) => setForm({ ...form, nombre: e.target.value })}
-                    className="w-full px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:border-teal-500 text-sm outline-none text-slate-900 dark:text-white"
+                    onChange={(e) => {
+                      setForm({ ...form, nombre: e.target.value });
+                      if (formErrors.nombre) setFormErrors((prev) => { const n = { ...prev }; delete n.nombre; return n; });
+                    }}
+                    className={cn(
+                      'w-full px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border text-sm outline-none text-slate-900 dark:text-white',
+                      formErrors.nombre ? 'border-red-500 focus:border-red-500' : 'border-slate-200 dark:border-slate-700 focus:border-teal-500'
+                    )}
                     placeholder={t('ex.namePlaceholder')}
                   />
+                  {formErrors.nombre && <p className="text-xs text-red-500 mt-1">{formErrors.nombre}</p>}
                 </div>
 
                 <div>
@@ -1366,7 +1407,7 @@ export function ExercisesPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">{t('ex.mainJoint')}</label>
                     <select
