@@ -41,24 +41,38 @@ export default async function handler(req, res) {
     cleanText = cleanText.substring(0, 447) + '...';
   }
 
-  // 1. Motor Principal: ElevenLabs TTS (Voz predeterminada "Eric") usando ELEVENLABS_API_KEY del servidor
   const elevenLabsKey = (process.env.ELEVENLABS_API_KEY || '').trim();
   const ericVoiceId = (process.env.ELEVENLABS_ERIC_VOICE_ID || 'cjVigY5qzO86Huf0OWal').trim();
-  const femaleVoiceId = (process.env.ELEVENLABS_FEMALE_VOICE_ID || '').trim();
-  const voiceId = safeGender === 'female' && femaleVoiceId ? femaleVoiceId : ericVoiceId;
+  const elevenFemaleVoiceId = (process.env.ELEVENLABS_FEMALE_VOICE_ID || '').trim();
+  const fishKey = (process.env.FISH_AUDIO_API_KEY || '').trim();
+  const fishVoiceId = (
+    safeGender === 'female'
+      ? process.env.FISH_AUDIO_FEMALE_VOICE_ID || ''
+      : process.env.FISH_AUDIO_MALE_VOICE_ID || ''
+  ).trim();
 
-  const cacheKey = `${safeProvider}:${voiceId}:${safeLang}:${safeGender}:${cleanText}`;
+  const cacheKey = `${safeProvider}:${safeGender}:${ericVoiceId}:${fishVoiceId}:${safeLang}:${cleanText}`;
   if (audioCache.has(cacheKey)) {
     return res.status(200).json(audioCache.get(cacheKey));
   }
 
-  if ((safeProvider === 'elevenlabs' || safeProvider === 'auto') && elevenLabsKey) {
+  const saveCacheAndRespond = (payload) => {
+    if (audioCache.size >= MAX_CACHE_ITEMS) {
+      const firstKey = audioCache.keys().next().value;
+      if (firstKey) audioCache.delete(firstKey);
+    }
+    audioCache.set(cacheKey, payload);
+    return res.status(200).json(payload);
+  };
+
+  const tryElevenLabs = async (targetVoiceId, providerLabel) => {
+    if (!elevenLabsKey || !targetVoiceId) return null;
     try {
       const controller = new AbortController();
       const elevenTimeout = setTimeout(() => controller.abort(), 6000);
 
       const elevenRes = await fetch(
-        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
+        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(targetVoiceId)}`,
         {
           method: 'POST',
           signal: controller.signal,
@@ -87,42 +101,25 @@ export default async function handler(req, res) {
         const audioBuffer = await elevenRes.arrayBuffer();
         if (audioBuffer.byteLength > 100) {
           const base64Audio = Buffer.from(audioBuffer).toString('base64');
-          const responsePayload = {
+          return {
             success: true,
-            provider: 'ElevenLabs (Eric)',
+            provider: providerLabel,
             gender: safeGender,
             mimeType: 'audio/mpeg',
             audioBase64: `data:audio/mpeg;base64,${base64Audio}`,
           };
-
-          if (audioCache.size >= MAX_CACHE_ITEMS) {
-            const firstKey = audioCache.keys().next().value;
-            if (firstKey) audioCache.delete(firstKey);
-          }
-          audioCache.set(cacheKey, responsePayload);
-
-          return res.status(200).json(responsePayload);
         }
       } else {
         console.warn('[synthesize-speech] ElevenLabs respondió con estado:', elevenRes.status);
       }
     } catch (elevenErr) {
-      console.warn('[synthesize-speech] ElevenLabs falló o agotó créditos, pasando a Fish Audio:', elevenErr?.message || elevenErr);
+      console.warn('[synthesize-speech] ElevenLabs falló:', elevenErr?.message || elevenErr);
     }
-  }
+    return null;
+  };
 
-  // 2. Segunda Opción (Respaldo automático si ElevenLabs falla o se queda sin créditos): Fish Audio TTS
-  const fishKey = (process.env.FISH_AUDIO_API_KEY || '').trim();
-  const fishVoiceId = (
-    safeGender === 'female'
-      ? process.env.FISH_AUDIO_FEMALE_VOICE_ID || ''
-      : process.env.FISH_AUDIO_MALE_VOICE_ID || ''
-  ).trim();
-
-  if (
-    (safeProvider === 'elevenlabs' || safeProvider === 'auto' || safeProvider === 'fish_audio') &&
-    fishKey
-  ) {
+  const tryFishAudio = async (providerLabel) => {
+    if (!fishKey) return null;
     try {
       const controller = new AbortController();
       const fishTimeout = setTimeout(() => controller.abort(), 6000);
@@ -149,27 +146,50 @@ export default async function handler(req, res) {
         const audioBuffer = await fishRes.arrayBuffer();
         if (audioBuffer.byteLength > 100) {
           const base64Audio = Buffer.from(audioBuffer).toString('base64');
-          const responsePayload = {
+          return {
             success: true,
-            provider: 'Fish Audio (Respaldo)',
+            provider: providerLabel,
             gender: safeGender,
             mimeType: 'audio/mpeg',
             audioBase64: `data:audio/mpeg;base64,${base64Audio}`,
           };
-
-          if (audioCache.size >= MAX_CACHE_ITEMS) {
-            const firstKey = audioCache.keys().next().value;
-            if (firstKey) audioCache.delete(firstKey);
-          }
-          audioCache.set(cacheKey, responsePayload);
-
-          return res.status(200).json(responsePayload);
         }
       } else {
         console.warn('[synthesize-speech] Fish Audio respondió con estado:', fishRes.status);
       }
     } catch (fishErr) {
-      console.warn('[synthesize-speech] Fish Audio falló, pasando a voz neuronal directa:', fishErr?.message || fishErr);
+      console.warn('[synthesize-speech] Fish Audio falló:', fishErr?.message || fishErr);
+    }
+    return null;
+  };
+
+  if (safeProvider === 'elevenlabs' || safeProvider === 'auto') {
+    if (safeGender === 'male') {
+      // Dr. Physi (masculina): 1) ElevenLabs Eric, 2) Fish Audio si ElevenLabs falla o agota créditos
+      const elevenPayload = await tryElevenLabs(ericVoiceId, 'ElevenLabs (Eric)');
+      if (elevenPayload) return saveCacheAndRespond(elevenPayload);
+
+      const fishPayload = await tryFishAudio('Fish Audio (Respaldo)');
+      if (fishPayload) return saveCacheAndRespond(fishPayload);
+    } else {
+      // Dra. Physi (femenina): 1) Fish Audio, 2) ElevenLabs femenino si está configurado
+      const fishPayload = await tryFishAudio('Fish Audio (Dra. Physi)');
+      if (fishPayload) return saveCacheAndRespond(fishPayload);
+
+      if (elevenFemaleVoiceId) {
+        const elevenPayload = await tryElevenLabs(elevenFemaleVoiceId, 'ElevenLabs (Dra. Physi)');
+        if (elevenPayload) return saveCacheAndRespond(elevenPayload);
+      }
+    }
+  } else if (safeProvider === 'fish_audio') {
+    const fishPayload = await tryFishAudio(
+      safeGender === 'female' ? 'Fish Audio (Dra. Physi)' : 'Fish Audio (Dr. Physi)'
+    );
+    if (fishPayload) return saveCacheAndRespond(fishPayload);
+
+    if (safeGender === 'male') {
+      const elevenPayload = await tryElevenLabs(ericVoiceId, 'ElevenLabs (Eric)');
+      if (elevenPayload) return saveCacheAndRespond(elevenPayload);
     }
   }
 

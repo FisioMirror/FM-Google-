@@ -13,16 +13,19 @@ Deno.serve(async (req: Request) => {
 
   let text = "";
   let lang = "es";
+  let gender: "male" | "female" = "male";
 
   try {
     if (req.method === "POST") {
       const body = await req.json().catch(() => ({}));
       text = body.text || "";
       lang = body.lang || "es";
+      gender = body.gender === "female" ? "female" : "male";
     } else {
       const url = new URL(req.url);
       text = url.searchParams.get("text") || "";
       lang = url.searchParams.get("lang") || "es";
+      gender = url.searchParams.get("gender") === "female" ? "female" : "male";
     }
 
     if (!text || !text.trim()) {
@@ -43,13 +46,29 @@ Deno.serve(async (req: Request) => {
       cleanText = cleanText.substring(0, 397) + "...";
     }
 
-    // 1. ElevenLabs API (Eric voice)
+    const toBase64 = (ab: ArrayBuffer) => {
+      const bytes = new Uint8Array(ab);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      return btoa(binary);
+    };
+
     const elevenLabsKey = Deno.env.get("ELEVENLABS_API_KEY");
     const ericVoiceId = Deno.env.get("ELEVENLABS_ERIC_VOICE_ID") || "cjVigY5qzO86Huf0OWal";
-    if (elevenLabsKey) {
+    const elevenFemaleVoiceId = Deno.env.get("ELEVENLABS_FEMALE_VOICE_ID") || "";
+    const fishKey = Deno.env.get("FISH_AUDIO_API_KEY");
+    const fishVoiceId =
+      gender === "female"
+        ? Deno.env.get("FISH_AUDIO_FEMALE_VOICE_ID") || ""
+        : Deno.env.get("FISH_AUDIO_MALE_VOICE_ID") || "";
+
+    const tryElevenLabs = async (targetVoiceId: string, label: string) => {
+      if (!elevenLabsKey || !targetVoiceId) return null;
       try {
         const elRes = await fetch(
-          `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(ericVoiceId)}?output_format=mp3_44100_128`,
+          `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(targetVoiceId)}?output_format=mp3_44100_128`,
           {
             method: "POST",
             headers: {
@@ -69,70 +88,84 @@ Deno.serve(async (req: Request) => {
             }),
           }
         );
-
         if (elRes.ok) {
           const ab = await elRes.arrayBuffer();
           if (ab.byteLength > 100) {
-            const bytes = new Uint8Array(ab);
-            let binary = "";
-            for (let i = 0; i < bytes.length; i += 0x8000) {
-              binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-            }
-            const b64 = btoa(binary);
-            return new Response(
-              JSON.stringify({
-                success: true,
-                provider: "ElevenLabs (Eric)",
-                mimeType: "audio/mpeg",
-                audioBase64: `data:audio/mpeg;base64,${b64}`,
-              }),
-              { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-            );
+            return {
+              success: true,
+              provider: label,
+              mimeType: "audio/mpeg",
+              audioBase64: `data:audio/mpeg;base64,${toBase64(ab)}`,
+            };
           }
         }
       } catch (e) {
         console.warn("ElevenLabs edge error:", e);
       }
-    }
+      return null;
+    };
 
-    // 2. Fish Audio API (segunda opción si ElevenLabs falla o agota créditos)
-    const fishKey = Deno.env.get("FISH_AUDIO_API_KEY");
-    if (fishKey) {
+    const tryFishAudio = async (label: string) => {
+      if (!fishKey) return null;
       try {
+        const fishBody: Record<string, string> = { text: cleanText, format: "mp3" };
+        if (fishVoiceId) fishBody.reference_id = fishVoiceId;
         const fishRes = await fetch("https://api.fish.audio/v1/tts", {
           method: "POST",
           headers: {
             Authorization: `Bearer ${fishKey}`,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({
-            text: cleanText,
-            format: "mp3",
-          }),
+          body: JSON.stringify(fishBody),
         });
-
         if (fishRes.ok) {
           const ab = await fishRes.arrayBuffer();
           if (ab.byteLength > 100) {
-            const bytes = new Uint8Array(ab);
-            let binary = "";
-            for (let i = 0; i < bytes.length; i += 0x8000) {
-              binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-            }
-            const b64 = btoa(binary);
-            return new Response(
-              JSON.stringify({
-                success: true,
-                provider: "Fish Audio (Respaldo)",
-                mimeType: "audio/mpeg",
-                audioBase64: `data:audio/mpeg;base64,${b64}`,
-              }),
-              { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-            );
+            return {
+              success: true,
+              provider: label,
+              mimeType: "audio/mpeg",
+              audioBase64: `data:audio/mpeg;base64,${toBase64(ab)}`,
+            };
           }
         }
       } catch (e) {
         console.warn("Fish Audio edge error:", e);
+      }
+      return null;
+    };
+
+    if (gender === "male") {
+      const elPayload = await tryElevenLabs(ericVoiceId, "ElevenLabs (Eric)");
+      if (elPayload) {
+        return new Response(JSON.stringify(elPayload), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const fishPayload = await tryFishAudio("Fish Audio (Respaldo)");
+      if (fishPayload) {
+        return new Response(JSON.stringify(fishPayload), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    } else {
+      const fishPayload = await tryFishAudio("Fish Audio (Dra. Physi)");
+      if (fishPayload) {
+        return new Response(JSON.stringify(fishPayload), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (elevenFemaleVoiceId) {
+        const elPayload = await tryElevenLabs(elevenFemaleVoiceId, "ElevenLabs (Dra. Physi)");
+        if (elPayload) {
+          return new Response(JSON.stringify(elPayload), {
+            status: 200,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
       }
     }
 

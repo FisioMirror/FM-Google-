@@ -17,7 +17,7 @@
   /* ── Accessibility: base font size drives all rem units ── */
   --font-size-base: 16px;
 
-  /* ── Zoom: escala de la interfaz (1 = 100%) ── */
+  /* ── Zoom: escala global de la interfaz (1 = base -10%) ── */
   --app-scale: 1;
 
   /* ── Primary teal (Deep Clinical Medical Teal) ── */
@@ -1958,19 +1958,7 @@ input, textarea, select, button {
    Niveles: 14px (pequeña) · 16px (normal) · 18px (grande) · 20px (extra)
    ═══════════════════════════════════════════════════════════════ */
 :root { --font-size-base: 16px; }
-html { font-size: var(--font-size-base, 16px); }
-
-/* ═══════════════════════════════════════════════════════════════
-   ZOOM DE INTERFAZ — escala todo #app-root sin márgenes blancos
-   Se usa --app-scale (1 = 100%). El contenedor se ensancha y
-   eleva su min-height con 100vh/scale para que nunca quede hueco.
-   ═══════════════════════════════════════════════════════════════ */
-html[data-scaled="true"] #app-root {
-  transform: scale(var(--app-scale, 1));
-  transform-origin: top left;
-  width: calc(100% / var(--app-scale, 1));
-  min-height: calc(100dvh / var(--app-scale, 1));
-}
+html { font-size: calc(var(--font-size-base, 16px) * 0.9 * var(--app-scale, 1)); }
 
 /* ═══════════════════════════════════════════════════════════════
    REDUCED MOTION — respect accessibility

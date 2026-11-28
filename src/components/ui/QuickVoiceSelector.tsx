@@ -127,7 +127,13 @@ export function QuickVoiceSelector({
             {gender === 'male' ? 'Dr. Physi (Masc.)' : 'Dra. Physi (Fem.)'}
           </span>
           <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded-full font-mono bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/20">
-            {provider === 'elevenlabs' || provider === 'auto' ? 'ElevenLabs · Eric' : provider === 'neural' ? 'Voz Neural' : 'Offline'}
+            {provider === 'device'
+              ? 'Offline'
+              : provider === 'neural'
+                ? 'Voz Neural'
+                : gender === 'female'
+                  ? 'Fish Audio'
+                  : 'ElevenLabs · Eric'}
           </span>
         </div>
 
@@ -198,7 +204,7 @@ export function QuickVoiceSelector({
                       <span className="text-xs font-bold">Dr. Physi</span>
                       {gender === 'male' && <Check className="size-3.5 text-teal-600 dark:text-teal-400" />}
                     </div>
-                    <p className="text-[10px] text-on-surface-variant leading-tight break-words">{t('qvs.warmMale')}</p>
+                    <p className="text-[10px] text-on-surface-variant leading-tight break-words">ElevenLabs · Eric (masculino cálido)</p>
                   </button>
 
                   <button
@@ -215,7 +221,7 @@ export function QuickVoiceSelector({
                       {gender === 'female' && <Check className="size-3.5 text-teal-600 dark:text-teal-400" />}
                     </div>
                     <p className="text-[10px] text-on-surface-variant leading-tight break-words">
-                      {t('qvs.femaleDesc','Femenina suave, articulada y motivadora.')}
+                      Fish Audio · Femenina articulada
                     </p>
                   </button>
                 </div>
@@ -228,7 +234,7 @@ export function QuickVoiceSelector({
                   <span>{t('qvs.engineProvider')}</span>
                 </label>
                 <div className="space-y-1.5">
-                  {/* ElevenLabs — Eric (Predeterminada) */}
+                  {/* Motor Principal según persona: Dr. Physi = ElevenLabs Eric · Dra. Physi = Fish Audio */}
                   <button
                     type="button"
                     onClick={() => handleProviderSelect('elevenlabs')}
@@ -240,13 +246,17 @@ export function QuickVoiceSelector({
                   >
                     <div className="pr-2 min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-bold">ElevenLabs — Eric (Physi)</span>
+                        <span className="text-xs font-bold">
+                          {gender === 'female' ? 'Fish Audio — Dra. Physi' : 'ElevenLabs — Eric (Dr. Physi)'}
+                        </span>
                         <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
                           {t('qvs.defaultBadge', 'Predeterminada')}
                         </span>
                       </div>
                       <p className="text-[11px] text-on-surface-variant">
-                        Voz clínica natural de alta fidelidad con ElevenLabs (respaldo automático con Fish Audio y motor neuronal).
+                        {gender === 'female'
+                          ? 'Voz femenina con Fish Audio y respaldo automático neuronal.'
+                          : 'Voz masculina Eric con ElevenLabs (respaldo automático con Fish Audio y motor neuronal).'}
                       </p>
                     </div>
                     {(provider === 'elevenlabs' || provider === 'auto') && (
