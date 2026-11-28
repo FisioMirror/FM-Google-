@@ -2,8 +2,11 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import {
   AppNotification,
+  DEMO_NOTIF_UPDATED_EVENT,
   fetchNotifications,
+  getDemoUserAliases,
   getUnreadCount,
+  isDemoNotifUser,
   markAsRead as apiMarkAsRead,
   markAllAsRead as apiMarkAllAsRead,
   deleteNotification as apiDeleteNotification,
@@ -29,6 +32,8 @@ let sharedState: RealtimeSharedState = {
 
 let activeChannel: any = null;
 let activeChannelTopic: string | null = null;
+let activeDemoUid: string | null = null;
+let demoCleanup: (() => void) | null = null;
 let activeSubscriberCount = 0;
 let teardownTimer: ReturnType<typeof setTimeout> | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -79,6 +84,12 @@ function teardownActiveChannel() {
     activeChannelTopic = null;
   }
 
+  if (demoCleanup) {
+    demoCleanup();
+    demoCleanup = null;
+  }
+  activeDemoUid = null;
+
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
@@ -91,6 +102,46 @@ function startSubscription(uid: string) {
   if (teardownTimer) {
     clearTimeout(teardownTimer);
     teardownTimer = null;
+  }
+
+  if (isDemoNotifUser(uid)) {
+    if (sharedState.userId === uid && activeDemoUid === uid) {
+      return;
+    }
+    teardownActiveChannel();
+    sharedState.userId = uid;
+    activeDemoUid = uid;
+    loadSharedNotifications(uid);
+
+    const aliases = getDemoUserAliases(uid);
+    const handleDemoUpdate = (ev: Event) => {
+      loadSharedNotifications(uid);
+      const customEv = ev as CustomEvent<{ action?: string; notification?: AppNotification }>;
+      const newNotif = customEv?.detail?.action === 'insert' ? customEv.detail.notification : undefined;
+      if (newNotif && aliases.includes(newNotif.user_id)) {
+        const isMuted =
+          typeof window !== 'undefined' &&
+          localStorage.getItem('fisiomirror_notif_sound_muted') === 'true';
+        if (!isMuted) {
+          playNotificationSound(newNotif.type);
+        }
+        const firstToast = toastCallbacks.values().next().value;
+        if (firstToast && !recentlyToasted.has(newNotif.id)) {
+          recentlyToasted.add(newNotif.id);
+          firstToast(newNotif.title, newNotif.message);
+        }
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener(DEMO_NOTIF_UPDATED_EVENT, handleDemoUpdate);
+      window.addEventListener('storage', handleDemoUpdate);
+      demoCleanup = () => {
+        window.removeEventListener(DEMO_NOTIF_UPDATED_EVENT, handleDemoUpdate);
+        window.removeEventListener('storage', handleDemoUpdate);
+      };
+    }
+    return;
   }
 
   // If already subscribed to this user with an active, valid channel, don't recreate

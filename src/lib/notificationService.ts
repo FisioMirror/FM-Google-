@@ -1,4 +1,6 @@
 import { supabase } from './supabase';
+import { isValidUUID } from './utils';
+import { isDemoAccount } from './demoAuth';
 
 export type NotificationType =
   | 'clinica'
@@ -18,6 +20,45 @@ export interface AppNotification {
   read: boolean;
   link?: string | null;
   created_at: string;
+}
+
+const DEMO_NOTIF_STORAGE_KEY = 'fisiomirror_demo_notifications';
+export const DEMO_NOTIF_UPDATED_EVENT = 'fisiomirror:demo-notifications-updated';
+
+export function isDemoNotifUser(userId?: string | null): boolean {
+  if (!userId) return false;
+  return !isValidUUID(userId) || isDemoAccount({ id: userId });
+}
+
+export function getDemoUserAliases(userId: string): string[] {
+  if (userId === 'fdf7cc26-59e3-413b-9e3a-43e54976a8e0' || userId === 'demo-fisio-001') {
+    return ['fdf7cc26-59e3-413b-9e3a-43e54976a8e0', 'demo-fisio-001'];
+  }
+  if (userId === '5093ac77-e391-49ba-994a-8c75572c8313' || userId === 'demo-patient-001') {
+    return ['5093ac77-e391-49ba-994a-8c75572c8313', 'demo-patient-001'];
+  }
+  return [userId];
+}
+
+function readDemoNotifications(): AppNotification[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(DEMO_NOTIF_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? (parsed as AppNotification[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeDemoNotifications(list: AppNotification[], detail?: Record<string, unknown>) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(DEMO_NOTIF_STORAGE_KEY, JSON.stringify(list.slice(0, 60)));
+    window.dispatchEvent(new CustomEvent(DEMO_NOTIF_UPDATED_EVENT, { detail }));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -135,6 +176,22 @@ export interface CreateNotificationParams {
 }
 
 export async function createNotification(params: CreateNotificationParams): Promise<boolean> {
+  if (isDemoNotifUser(params.userId)) {
+    const newNotif: AppNotification = {
+      id: `demo-notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      user_id: params.userId,
+      type: params.type,
+      title: params.title,
+      message: params.message,
+      link: params.link || null,
+      read: false,
+      created_at: new Date().toISOString(),
+    };
+    const existing = readDemoNotifications();
+    writeDemoNotifications([newNotif, ...existing], { action: 'insert', notification: newNotif });
+    return true;
+  }
+
   try {
     const { error } = await supabase.from('notifications').insert({
       user_id: params.userId,
@@ -157,6 +214,14 @@ export async function createNotification(params: CreateNotificationParams): Prom
 }
 
 export async function fetchNotifications(userId: string, limit = 40): Promise<AppNotification[]> {
+  if (isDemoNotifUser(userId)) {
+    const aliases = getDemoUserAliases(userId);
+    return readDemoNotifications()
+      .filter((n) => aliases.includes(n.user_id))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .slice(0, limit);
+  }
+
   try {
     const { data, error } = await supabase
       .from('notifications')
@@ -173,6 +238,11 @@ export async function fetchNotifications(userId: string, limit = 40): Promise<Ap
 }
 
 export async function getUnreadCount(userId: string): Promise<number> {
+  if (isDemoNotifUser(userId)) {
+    const aliases = getDemoUserAliases(userId);
+    return readDemoNotifications().filter((n) => aliases.includes(n.user_id) && !n.read).length;
+  }
+
   try {
     const { count, error } = await supabase
       .from('notifications')
@@ -188,6 +258,14 @@ export async function getUnreadCount(userId: string): Promise<number> {
 }
 
 export async function markAsRead(notificationId: string): Promise<boolean> {
+  if (notificationId.startsWith('demo-notif-')) {
+    const updated = readDemoNotifications().map((n) =>
+      n.id === notificationId ? { ...n, read: true } : n
+    );
+    writeDemoNotifications(updated, { action: 'update', id: notificationId });
+    return true;
+  }
+
   try {
     const { error } = await supabase
       .from('notifications')
@@ -200,6 +278,14 @@ export async function markAsRead(notificationId: string): Promise<boolean> {
 }
 
 export async function markAsUnread(notificationId: string): Promise<boolean> {
+  if (notificationId.startsWith('demo-notif-')) {
+    const updated = readDemoNotifications().map((n) =>
+      n.id === notificationId ? { ...n, read: false } : n
+    );
+    writeDemoNotifications(updated, { action: 'update', id: notificationId });
+    return true;
+  }
+
   try {
     const { error } = await supabase
       .from('notifications')
@@ -212,6 +298,15 @@ export async function markAsUnread(notificationId: string): Promise<boolean> {
 }
 
 export async function markAllAsRead(userId: string): Promise<boolean> {
+  if (isDemoNotifUser(userId)) {
+    const aliases = getDemoUserAliases(userId);
+    const updated = readDemoNotifications().map((n) =>
+      aliases.includes(n.user_id) ? { ...n, read: true } : n
+    );
+    writeDemoNotifications(updated, { action: 'markAllRead', userId });
+    return true;
+  }
+
   try {
     const { error } = await supabase
       .from('notifications')
@@ -225,6 +320,12 @@ export async function markAllAsRead(userId: string): Promise<boolean> {
 }
 
 export async function deleteNotification(notificationId: string): Promise<boolean> {
+  if (notificationId.startsWith('demo-notif-')) {
+    const updated = readDemoNotifications().filter((n) => n.id !== notificationId);
+    writeDemoNotifications(updated, { action: 'delete', id: notificationId });
+    return true;
+  }
+
   try {
     const { error } = await supabase
       .from('notifications')
@@ -259,6 +360,33 @@ export async function notifySessionCompleted(params: {
     type: 'ejercicio',
     title: `Sesión completada por ${params.patientName}`,
     message: `Finalizó "${params.exerciseTitle}" con ${Math.round(params.precision)}% de precisión${durationText}.`,
+    link: params.patientId ? `/paciente/${params.patientId}` : '/patients',
+  });
+}
+
+/**
+ * Notifica al fisioterapeuta cuando un paciente reporta dolor (EVA)
+ */
+export async function notifyPainReported(params: {
+  therapistId: string;
+  patientId?: string;
+  patientName: string;
+  painLevel: number;
+  context?: string;
+}): Promise<boolean> {
+  const level = Math.max(0, Math.min(10, Math.round(params.painLevel)));
+  const severity =
+    level >= 7
+      ? 'Dolor intenso — requiere revisión prioritaria.'
+      : level >= 4
+      ? 'Dolor moderado — conviene revisar carga y tolerancia.'
+      : 'Dolor leve registrado para seguimiento clínico.';
+  const contextText = params.context ? ` tras "${params.context}"` : '';
+  return createNotification({
+    userId: params.therapistId,
+    type: 'clinica',
+    title: `Alerta de dolor: ${params.patientName} (${level}/10)`,
+    message: `Tu paciente ${params.patientName} está presentando dolor (EVA ${level}/10)${contextText}. ${severity}`,
     link: params.patientId ? `/paciente/${params.patientId}` : '/patients',
   });
 }

@@ -13,8 +13,10 @@ import { useGamification } from '../hooks/useGamification';
 import { AchievementUnlockModal } from '../components/AchievementShowcase';
 import { CollapsibleSection } from '../components/ui/CollapsibleSection';
 import { PRIMARY_DEMO_PATIENT } from '../data/unifiedDemoData';
+import { DEMO_FISIO_PROFILE } from '../data/demoProfiles';
 import { isValidUUID } from '../lib/utils';
 import { isDemoAccount } from '../lib/demoAuth';
+import { notifyPainReported } from '../lib/notificationService';
 import { BorderBeam } from '../components/ui/BorderBeam';
 import { CardSpotlight } from '../components/ui/CardSpotlight';
 import { PulsatingButton } from '../components/ui/PulsatingButton';
@@ -143,12 +145,44 @@ export function PatientDashboard() {
         localStorage.setItem('fisiomirror_demo_pain_reports', JSON.stringify(updated));
         setLatestDemoPain(pain);
         window.dispatchEvent(new CustomEvent('fisiomirror:demo-pain-updated', { detail: entry }));
+
+        if (pain > 0) {
+          await notifyPainReported({
+            therapistId: DEMO_FISIO_PROFILE.id,
+            patientId: 'demo-patient-001',
+            patientName: user.full_name || PRIMARY_DEMO_PATIENT.name,
+            painLevel: pain,
+          });
+        }
+
         toast.success(t('pain.savedToast'));
         return;
       }
 
       const { error } = await supabase.from('pain_reports').insert({ paciente_id: user.id, nivel: pain });
       if (error) throw error;
+
+      if (pain > 0) {
+        try {
+          const { data: link } = await supabase
+            .from('pacientes_terapeutas')
+            .select('terapeuta_id')
+            .eq('paciente_id', user.id)
+            .maybeSingle();
+
+          if (link?.terapeuta_id) {
+            await notifyPainReported({
+              therapistId: link.terapeuta_id,
+              patientId: user.id,
+              patientName: user.full_name || 'Paciente',
+              painLevel: pain,
+            });
+          }
+        } catch {
+          // No bloquear el guardado del reporte si falla la notificación
+        }
+      }
+
       toast.success(t('pain.savedToast'));
     } catch (err) {
       console.error('pain_reports insert', err);

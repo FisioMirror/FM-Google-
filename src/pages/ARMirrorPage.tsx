@@ -11,7 +11,8 @@ import { usePoseDetection, type TrafficLightState } from '../hooks/usePoseDetect
 import { useGamification } from '../hooks/useGamification';
 import { isValidUUID, cn } from '../lib/utils';
 import { speakHumanVoice, stopHumanVoice } from '../lib/humanVoice';
-import { notifySessionCompleted, createNotification } from '../lib/notificationService';
+import { notifySessionCompleted, notifyPainReported, createNotification } from '../lib/notificationService';
+import { DEMO_FISIO_PROFILE } from '../data/demoProfiles';
 import { updatePresenceStatus } from '../lib/presenceService';
 import { isSpiritualModeEnabled, getVersiculoContextual, type Versiculo } from '../lib/versiculosService';
 import { BookOpen } from 'lucide-react';
@@ -619,6 +620,15 @@ export function ARMirrorPage() {
               precision: qualityScore,
               durationSeconds: timer,
             });
+            if (reportData && reportData.dolor_despues > 0) {
+              notifyPainReported({
+                therapistId: link.terapeuta_id,
+                patientId: user.id,
+                patientName: user.full_name || 'Paciente',
+                painLevel: reportData.dolor_despues,
+                context: exerciseName,
+              });
+            }
           }
 
           if (qualityScore >= 70) {
@@ -671,6 +681,16 @@ export function ARMirrorPage() {
             const updatedPain = Array.isArray(existingPain) ? [painEntry, ...existingPain].slice(0, 50) : [painEntry];
             localStorage.setItem('fisiomirror_demo_pain_reports', JSON.stringify(updatedPain));
             window.dispatchEvent(new CustomEvent('fisiomirror:demo-pain-updated', { detail: painEntry }));
+
+            if (reportData.dolor_despues > 0) {
+              await notifyPainReported({
+                therapistId: DEMO_FISIO_PROFILE.id,
+                patientId: 'demo-patient-001',
+                patientName: user.full_name || 'Carlos Mendoza',
+                painLevel: reportData.dolor_despues,
+                context: exerciseName,
+              });
+            }
           }
         } catch {
           // Ignorar fallo de almacenamiento local
