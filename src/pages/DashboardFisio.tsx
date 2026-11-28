@@ -550,6 +550,57 @@ export function DashboardFisio() {
   }, [user]);
 
   const loadFeed = useCallback(async () => {
+    const timeAgo = (iso: string | null) => {
+      if (!iso) return '';
+      const diffMin = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+      if (diffMin < 1) return 'Ahora';
+      if (diffMin < 60) return `Hace ${diffMin} min`;
+      const h = Math.round(diffMin / 60);
+      if (h < 24) return `Hace ${h} h`;
+      return new Date(iso).toLocaleDateString(currentLocale());
+    };
+
+    const isDemo = isDemoAccount(user);
+    if (!user?.id || !isValidUUID(user.id)) {
+      if (isDemo) {
+        try {
+          const painRaw = localStorage.getItem('fisiomirror_demo_pain_reports');
+          const demoPains: Array<{ id: string; nivel: number; creado_en: string }> = painRaw ? JSON.parse(painRaw) : [];
+          const painItems: ClinicalFeedItem[] = (Array.isArray(demoPains) ? demoPains : []).slice(0, 4).map((p) => {
+            const highPain = p.nivel > 5;
+            return {
+              id: p.id,
+              name: 'Carlos Mendoza · Reporte de dolor (EVA)',
+              description: `Dolor reportado ${p.nivel}/10`,
+              time: timeAgo(p.creado_en),
+              icon: <Icon name={highPain ? 'warning' : 'check_circle'} size={16} className={highPain ? 'text-amber-500' : 'text-teal-500'} />,
+              badge: `EVA ${p.nivel}/10`,
+              category: highPain ? 'alerta' : 'sesion',
+              color: highPain ? '#f59e0b' : '#14b8a6',
+            };
+          });
+
+          const sessionItems: ClinicalFeedItem[] = UNIFIED_DEMO_PATIENTS.slice(0, 3).map((dp, idx) => ({
+            id: `demo-feed-${dp.id}-${idx}`,
+            name: `${dp.name} · ${dp.sessions[0]?.ejercicio_nombre || dp.routine}`,
+            description: `Calidad de ejecución ${dp.sessions[0]?.calidad_ejecucion ?? dp.adherence}%`,
+            time: dp.lastActive,
+            icon: <Icon name="check_circle" size={16} className="text-emerald-500" />,
+            badge: `Calidad ${dp.sessions[0]?.calidad_ejecucion ?? dp.adherence}%`,
+            category: 'sesion',
+            color: '#10b981',
+          }));
+
+          setFeedItems([...painItems, ...sessionItems].slice(0, 6));
+        } catch {
+          setFeedItems([]);
+        }
+      } else {
+        setFeedItems([]);
+      }
+      return;
+    }
+
     try {
       const { data: links } = await supabase
         .from('pacientes_terapeutas')
@@ -572,16 +623,6 @@ export function DashboardFisio() {
         .select('id, full_name')
         .in('id', Array.from(new Set(rows.map((r) => r.paciente_id).filter(Boolean))));
       const nameOf = new Map((profiles || []).map((p: { id: string; full_name: string | null }) => [p.id, p.full_name]));
-
-      const timeAgo = (iso: string | null) => {
-        if (!iso) return '';
-        const diffMin = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-        if (diffMin < 1) return 'Ahora';
-        if (diffMin < 60) return `Hace ${diffMin} min`;
-        const h = Math.round(diffMin / 60);
-        if (h < 24) return `Hace ${h} h`;
-        return new Date(iso).toLocaleDateString(currentLocale());
-      };
 
       setFeedItems(rows.map((r) => {
         // calidad_ejecucion puede venir 0..1 o 0..100 según el origen del registro.

@@ -105,19 +105,48 @@ export function PatientDashboard() {
   const [isSpeakingCopilot, setIsSpeakingCopilot] = useState(false);
   const toast = useToast();
 
-  // Registro de dolor: persiste una medicion real en pain_reports (RLS: paciente = auth.uid()).
+  // Registro de dolor: persiste una medición real en pain_reports (RLS: paciente = auth.uid())
+  // o en almacenamiento local para cuentas demo.
   const [savingPain, setSavingPain] = useState(false);
+  const [latestDemoPain, setLatestDemoPain] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem('fisiomirror_demo_pain_reports');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0 && typeof parsed[0]?.nivel === 'number') {
+          return parsed[0].nivel;
+        }
+      }
+    } catch {
+      // ignorar error de lectura local
+    }
+    return 2;
+  });
+
   const handlePainSubmit = async (pain: number) => {
     if (!user) {
       toast.error(t('pain.saveError'));
       return;
     }
-    if (isDemo) {
-      toast.info(t('pain.demoNoSave'));
-      return;
-    }
     setSavingPain(true);
     try {
+      if (isDemo || !isValidUUID(user.id)) {
+        const entry = {
+          id: `demo-pain-${Date.now()}`,
+          paciente_id: user.id,
+          nivel: pain,
+          creado_en: new Date().toISOString(),
+        };
+        const raw = localStorage.getItem('fisiomirror_demo_pain_reports');
+        const existing = raw ? JSON.parse(raw) : [];
+        const updated = Array.isArray(existing) ? [entry, ...existing].slice(0, 50) : [entry];
+        localStorage.setItem('fisiomirror_demo_pain_reports', JSON.stringify(updated));
+        setLatestDemoPain(pain);
+        window.dispatchEvent(new CustomEvent('fisiomirror:demo-pain-updated', { detail: entry }));
+        toast.success(t('pain.savedToast'));
+        return;
+      }
+
       const { error } = await supabase.from('pain_reports').insert({ paciente_id: user.id, nivel: pain });
       if (error) throw error;
       toast.success(t('pain.savedToast'));
@@ -685,7 +714,7 @@ export function PatientDashboard() {
           {/* Row below Mis Ejercicios Asignados: Dolor + Physi IA balanced side-by-side */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             <PainScaleInteractiveCard
-              initialPain={2}
+              initialPain={isDemo ? latestDemoPain : 2}
               onSubmit={handlePainSubmit}
               submitting={savingPain}
               className="h-full"

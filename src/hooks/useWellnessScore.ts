@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { isValidUUID } from '../lib/utils';
+import { isDemoAccount } from '../lib/demoAuth';
+import { PRIMARY_DEMO_PATIENT } from '../data/unifiedDemoData';
 
 /**
  * Bienestar funcional del paciente, calculado solo con datos reales.
@@ -53,10 +56,60 @@ function maxAngleOf(row: SessionRow): number | null {
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 
+function loadDemoWellnessData(): { sessions: SessionRow[]; pains: PainRow[] } {
+  let localSessions: Array<Record<string, unknown>> = [];
+  try {
+    const raw = localStorage.getItem('fisiomirror_demo_sessions');
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) localSessions = parsed;
+  } catch {
+    localSessions = [];
+  }
+
+  const combinedSessions: SessionRow[] = [
+    ...localSessions.map((s) => ({
+      fecha: String(s.fecha || new Date().toISOString()),
+      calidad_ejecucion: typeof s.calidad_ejecucion === 'number' ? s.calidad_ejecucion : null,
+      dolor_reportado: typeof s.dolor_reportado === 'number' ? s.dolor_reportado : null,
+      metricas: (s.metricas as Record<string, unknown> | null) ?? null,
+    })),
+    ...PRIMARY_DEMO_PATIENT.sessions.map((s) => ({
+      fecha: s.fecha,
+      calidad_ejecucion: s.calidad_ejecucion ?? null,
+      dolor_reportado: null,
+      metricas: typeof s.rom_alcanzado === 'number' ? { max_angle: s.rom_alcanzado } : null,
+    })),
+  ];
+
+  let pains: PainRow[] = [];
+  try {
+    const raw = localStorage.getItem('fisiomirror_demo_pain_reports');
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) {
+      pains = parsed
+        .filter((p) => typeof p?.nivel === 'number' && typeof p?.creado_en === 'string')
+        .slice(0, 5);
+    }
+  } catch {
+    pains = [];
+  }
+
+  return { sessions: combinedSessions, pains };
+}
+
 export function useWellnessScore(patientId?: string | null): WellnessResult {
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [pains, setPains] = useState<PainRow[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const isDemoId = Boolean(patientId && (!isValidUUID(patientId) || isDemoAccount({ id: patientId })));
+
+  const refreshDemo = useCallback(() => {
+    const demo = loadDemoWellnessData();
+    setSessions(demo.sessions);
+    setPains(demo.pains);
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -64,6 +117,19 @@ export function useWellnessScore(patientId?: string | null): WellnessResult {
       setLoading(false);
       return;
     }
+
+    if (isDemoId) {
+      refreshDemo();
+      const onPainUpdate = () => refreshDemo();
+      window.addEventListener('fisiomirror:demo-pain-updated', onPainUpdate);
+      window.addEventListener('storage', onPainUpdate);
+      return () => {
+        alive = false;
+        window.removeEventListener('fisiomirror:demo-pain-updated', onPainUpdate);
+        window.removeEventListener('storage', onPainUpdate);
+      };
+    }
+
     setLoading(true);
     const since = new Date(Date.now() - 35 * 24 * 3600 * 1000).toISOString();
     Promise.all([
@@ -89,7 +155,7 @@ export function useWellnessScore(patientId?: string | null): WellnessResult {
     return () => {
       alive = false;
     };
-  }, [patientId]);
+  }, [patientId, isDemoId, refreshDemo]);
 
   return useMemo(() => {
     const now = Date.now();

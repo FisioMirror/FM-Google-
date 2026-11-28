@@ -668,7 +668,7 @@ export const es = {
     sent: "Registrado",
     saving: "Guardando...",
     savedToast: "Dolor registrado. Tu fisioterapeuta lo verá en tu expediente.",
-    saveError: "No se pudo registrar el dolor. Reintentá.",
+    saveError: "No se pudo registrar el dolor. Reintenta.",
     demoNoSave: "Cuenta demo: la medición no se guarda en la base.",
     hintReadOnly: "Esta vista no guarda la medición.",
   },

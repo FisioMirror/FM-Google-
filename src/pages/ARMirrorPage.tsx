@@ -655,6 +655,23 @@ export function ARMirrorPage() {
           const existingDemo = existingDemoRaw ? JSON.parse(existingDemoRaw) : [];
           existingDemo.unshift(demoSessionRecord);
           localStorage.setItem('fisiomirror_demo_sessions', JSON.stringify(existingDemo));
+
+          if (reportData) {
+            const painEntry = {
+              id: `demo-pain-${Date.now()}`,
+              paciente_id: user.id,
+              nivel: reportData.dolor_despues,
+              dolor_antes: reportData.dolor_antes,
+              fatiga_nivel: reportData.fatiga,
+              comentario: reportData.comentario || null,
+              creado_en: new Date().toISOString(),
+            };
+            const existingPainRaw = localStorage.getItem('fisiomirror_demo_pain_reports');
+            const existingPain = existingPainRaw ? JSON.parse(existingPainRaw) : [];
+            const updatedPain = Array.isArray(existingPain) ? [painEntry, ...existingPain].slice(0, 50) : [painEntry];
+            localStorage.setItem('fisiomirror_demo_pain_reports', JSON.stringify(updatedPain));
+            window.dispatchEvent(new CustomEvent('fisiomirror:demo-pain-updated', { detail: painEntry }));
+          }
         } catch {
           // Ignorar fallo de almacenamiento local
         }
