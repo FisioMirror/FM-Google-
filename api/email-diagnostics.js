@@ -52,7 +52,7 @@ export default async function handler(req, res) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: 'FisioMirror <onboarding@resend.dev>',
+        from: results.resend.from,
         to: ['delivered@resend.dev'],
         subject: 'FisioMirror Diagnóstico de Correo',
         text: 'Test de conectividad con la API de Resend.',
@@ -73,7 +73,7 @@ export default async function handler(req, res) {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          from: 'FisioMirror <onboarding@resend.dev>',
+          from: results.resend.from,
           to: ['paciente.externo.test.9918@gmail.com'],
           subject: 'Sandbox Check',
           text: 'Check',

@@ -157,23 +157,27 @@ export function EmailSystemStatusCard() {
 
       {/* Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {/* 1. Resend API (En pausa hasta verificar dominio) */}
-        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 space-y-2.5 opacity-90">
+        {/* 1. Resend API (Dominio Verificado) */}
+        <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-emerald-200/70 dark:border-emerald-800/40 space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
+              <Mail size={14} className="text-teal-600 dark:text-teal-400" />
               <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Resend API</span>
             </div>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 flex items-center gap-1">
-              <AlertTriangle size={11} /> Pendiente Dominio
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 flex items-center gap-1">
+              <CheckCircle2 size={11} /> {t('ems.verifiedDomain', 'Dominio Verificado')}
             </span>
           </div>
 
           <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-            Configuración intacta en backend. Pendiente de verificación de registros DNS del dominio para habilitar envíos a cualquier destinatario.
+            {t(
+              'ems.resendVerifiedDesc',
+              'Dominio verificado activo (fisiomirror.me). Listo para enviar correos e invitaciones a cualquier destinatario.'
+            )}
           </p>
 
-          <div className="text-[10px] text-slate-500 font-mono pt-1">
-            Cuenta: {diagnostics?.resend?.accountOwner || 'fisiomirror@proton.me'}
+          <div className="text-[10px] text-slate-500 font-mono pt-1 truncate" title={diagnostics?.resend?.from || 'FisioMirror <notificaciones@fisiomirror.me>'}>
+            {t('ems.verifiedSender', 'Remitente')}: {diagnostics?.resend?.from || 'notificaciones@fisiomirror.me'}
           </div>
         </div>
 
@@ -265,27 +269,26 @@ export function EmailSystemStatusCard() {
             </button>
           </div>
         </div>
-        <p className="text-[10px] text-teal-800 dark:text-teal-300">{t('ems.sandboxTip')}<strong>fisiomirror@proton.me</strong>{t('ems.sandboxTip2')}</p>
+        <p className="text-[10px] text-teal-800 dark:text-teal-300">{t('ems.verifiedTip', 'Dominio verificado activo en Resend (fisiomirror.me) y respaldo SMTP listo para enviar correos a cualquier destinatario.')}</p>
       </div>
 
-      {/* Resend Domain Verification Helper Guide */}
+      {/* Resend Domain Verification Status Details */}
       <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/30 border border-slate-200/60 dark:border-slate-800 text-xs space-y-2 text-slate-600 dark:text-slate-300">
         <div className="flex items-center justify-between">
-          <span className="font-bold text-slate-900 dark:text-white">{t('ems.howEnableBulk')}</span>
+          <span className="font-bold text-slate-900 dark:text-white">{t('ems.verifiedChannelTitle', 'Configuración de Dominio Verificado (Resend)')}</span>
           <a
             href="https://resend.com/domains"
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1 font-bold text-teal-600 dark:text-teal-400 hover:underline"
           >
-            <span>{t('ems.verifyDomain')}</span>
+            <span>{t('ems.manageDomain', 'Ver Dominio en Resend')}</span>
             <ExternalLink size={12} />
           </a>
         </div>
         <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-          <li>Entra a <strong>resend.com/domains</strong>{t('ems.withAccount')}</li>
-          <li>{t('ems.addOwnDomain')}<code className="bg-slate-200 dark:bg-slate-700 px-1 rounded">fisiomirror.com</code>{t('ems.copyDns')}</li>
-          <li>Una vez verificado, define <code className="bg-slate-200 dark:bg-slate-700 px-1 rounded">RESEND_FROM=FisioMirror &lt;soporte@tudominio.com&gt;</code>{t('ems.envFile')}</li>
+          <li>{t('ems.verifiedStep1', 'Dominio verificado con registros DNS (DKIM/SPF) activos en')} <strong>resend.com/domains</strong>.</li>
+          <li>{t('ems.verifiedStep2', 'Remitente configurado:')} <code className="bg-slate-200 dark:bg-slate-700 px-1 rounded">FisioMirror &lt;notificaciones@fisiomirror.me&gt;</code>.</li>
           <li>{t('ems.altCreds')}<code className="bg-slate-200 dark:bg-slate-700 px-1 rounded">SMTP_HOST</code>, <code className="bg-slate-200 dark:bg-slate-700 px-1 rounded">SMTP_USER</code> y <code className="bg-slate-200 dark:bg-slate-700 px-1 rounded">SMTP_PASS</code>.</li>
         </ol>
       </div>
