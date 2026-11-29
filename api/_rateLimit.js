@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { getCleanSupabaseUrl } from './supabase-config.js';
+import { getCleanSupabaseUrl } from './_supabaseConfig.js';
 
 const buckets = new Map();
 let lastCleanupAt = Date.now();

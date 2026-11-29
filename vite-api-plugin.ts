@@ -9,8 +9,7 @@ import processPasswordResetHandler from './api/process-password-reset.js';
 import transcribeAudioHandler from './api/transcribe-audio.js';
 import synthesizeSpeechHandler from './api/synthesize-speech.js';
 import sendVerificationEmailHandler from './api/send-verification-email.js';
-import pushSubscribeHandler from './api/push-subscribe.js';
-import pushSendHandler from './api/push-send.js';
+import pushHandler from './api/push.js';
 import { enforceRateLimit } from './api/_rateLimit.js';
 
 export function apiDevPlugin(): Plugin {
@@ -106,12 +105,8 @@ export function apiDevPlugin(): Plugin {
             await sendVerificationEmailHandler(reqProxy as any, resProxy as any);
             return;
           }
-          if (pathname === '/api/push-subscribe') {
-            await pushSubscribeHandler(reqProxy as any, resProxy as any);
-            return;
-          }
-          if (pathname === '/api/push-send') {
-            await pushSendHandler(reqProxy as any, resProxy as any);
+          if (pathname === '/api/push' || pathname === '/api/push-subscribe' || pathname === '/api/push-send') {
+            await pushHandler(reqProxy as any, resProxy as any);
             return;
           }
         } catch (err: any) {

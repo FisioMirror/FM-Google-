@@ -46,7 +46,7 @@ async function fetchVapidPublicKey(): Promise<string | null> {
   if (envKey) return envKey;
 
   try {
-    const res = await fetch('/api/push-subscribe', { method: 'GET' });
+    const res = await fetch('/api/push?action=subscribe', { method: 'GET' });
     if (!res.ok) return null;
     const data = await res.json();
     return typeof data?.publicKey === 'string' && data.publicKey.trim() ? data.publicKey.trim() : null;
@@ -137,7 +137,7 @@ export async function subscribeToPushNotifications(userId: string): Promise<{
       }
 
       const subJson = subscription.toJSON();
-      await fetch('/api/push-subscribe', {
+      await fetch('/api/push?action=subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -182,7 +182,7 @@ export async function unsubscribeFromPushNotifications(userId?: string): Promise
     if (sub) {
       const endpoint = sub.endpoint;
       await sub.unsubscribe();
-      await fetch('/api/push-subscribe', {
+      await fetch('/api/push?action=subscribe', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ endpoint, userId }),
@@ -238,7 +238,7 @@ export async function dispatchRemoteWebPush(params: {
 }): Promise<void> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
   try {
-    await fetch('/api/push-send', {
+    await fetch('/api/push?action=send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -272,7 +272,7 @@ export async function sendTestPushNotification(userId?: string): Promise<{
   let remoteSent = false;
   if (userId) {
     try {
-      const resp = await fetch('/api/push-send', {
+      const resp = await fetch('/api/push?action=send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

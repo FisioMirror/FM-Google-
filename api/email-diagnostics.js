@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import { createClient } from '@supabase/supabase-js';
-import { getCleanSupabaseUrl, getCleanSupabaseKey } from './supabase-config.js';
+import { getCleanSupabaseUrl, getCleanSupabaseKey } from './_supabaseConfig.js';
 import { enforceRateLimit } from './_rateLimit.js';
 
 const DEFAULT_RESEND_KEY = process.env.RESEND_API_KEY || '';

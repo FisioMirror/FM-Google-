@@ -1,7 +1,7 @@
 import nodemailer from 'nodemailer';
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
-import { getCleanSupabaseUrl, getCleanSupabaseKey } from './supabase-config.js';
+import { getCleanSupabaseUrl, getCleanSupabaseKey } from './_supabaseConfig.js';
 import { enforceRateLimit } from './_rateLimit.js';
 
 export default async function handler(req, res) {
