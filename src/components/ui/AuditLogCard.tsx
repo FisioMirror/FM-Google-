@@ -1,55 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { History, RefreshCw, ShieldCheck } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
 import { Skeleton } from './Skeleton';
-
-interface AuditRow {
-  id: string;
-  created_at: string;
-  actor_email: string | null;
-  action: string;
-  entity_type: string;
-  severity?: string | null;
-  description?: string | null;
-  old_values?: Record<string, unknown> | null;
-  new_values?: Record<string, unknown> | null;
-}
-
-const ENTITY_LABEL: Record<string, string> = {
-  profiles: 'perfil',
-  sesiones_completadas: 'sesión completada',
-  pain_reports: 'reporte de dolor',
-  session_adjustments: 'ajuste de sesión',
-  rutinas: 'rutina',
-};
-
-const ACTION_LABEL: Record<string, string> = {
-  INSERT: 'creó',
-  UPDATE: 'actualizó',
-  DELETE: 'eliminó',
-};
-
-function buildFallback(row: AuditRow): string {
-  const actor = row.actor_email || 'sistema';
-  const values = row.new_values || row.old_values || {};
-  const name =
-    (values as Record<string, unknown>).full_name ||
-    (values as Record<string, unknown>).ejercicio_nombre ||
-    (values as Record<string, unknown>).nombre;
-
-  // Acciones de aplicación (AUTH_LOGIN_SUCCESS, EXPORT_REPORT, ...): se muestran tal cual.
-  if (!ACTION_LABEL[row.action]) {
-    const readable = row.action.replace(/_/g, ' ').toLowerCase();
-    return name ? `${actor}: ${readable} («${String(name)}»)` : `${actor}: ${readable}`;
-  }
-
-  const entity = ENTITY_LABEL[row.entity_type] || row.entity_type;
-  const action = ACTION_LABEL[row.action];
-  return name
-    ? `${actor} ${action} ${entity} «${String(name)}»`
-    : `${actor} ${action} ${entity}`;
-}
+import { useAuthStore } from '../../stores/authStore';
+import { isDemoAccount } from '../../lib/demoAuth';
+import {
+  AUDIT_LOGS_UPDATED_EVENT,
+  buildReadableAuditDescription,
+  fetchAuditLogs,
+  type AuditLogRow,
+} from '../../lib/auditService';
 
 function formatWhen(value: string): string {
   const date = new Date(value);
@@ -62,9 +22,15 @@ function formatWhen(value: string): string {
   });
 }
 
+type SeverityFilter = 'all' | 'info' | 'warn';
+
 export function AuditLogCard({ className }: { className?: string }) {
   const { t } = useTranslation();
-  const [rows, setRows] = useState<AuditRow[]>([]);
+  const user = useAuthStore((s) => s.user);
+  const isDemo = isDemoAccount(user);
+
+  const [rows, setRows] = useState<AuditLogRow[]>([]);
+  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -72,30 +38,32 @@ export function AuditLogCard({ className }: { className?: string }) {
     setLoading(true);
     setError(false);
     try {
-      const { data, error: err } = await supabase
-        .from('audit_logs')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(12);
-      if (err) throw err;
-      setRows((data as AuditRow[]) || []);
+      const result = await fetchAuditLogs({
+        limit: 15,
+        severity: severityFilter,
+        isDemo,
+      });
+      setRows(result.rows);
     } catch {
       setError(true);
       setRows([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isDemo, severityFilter]);
 
   useEffect(() => {
-    load();
+    void load();
+    const onUpdated = () => void load();
+    window.addEventListener(AUDIT_LOGS_UPDATED_EVENT, onUpdated);
+    return () => window.removeEventListener(AUDIT_LOGS_UPDATED_EVENT, onUpdated);
   }, [load]);
 
   return (
     <section className={className}>
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         <div className="flex items-center gap-2 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
-          <History size={18} className="text-teal-600 dark:text-teal-400" />
+          <History size={18} className="text-teal-600 dark:text-teal-400 shrink-0" />
           <div className="min-w-0">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
               {t('auditLog.title', 'Bitácora de actividad')}
@@ -104,16 +72,32 @@ export function AuditLogCard({ className }: { className?: string }) {
               {t('auditLog.subtitle', 'Quién hizo qué y cuándo, en lenguaje claro')}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={load}
-            disabled={loading}
-            aria-label={t('auditLog.refresh', 'Actualizar bitácora')}
-            title={t('auditLog.refresh', 'Actualizar bitácora')}
-            className="ml-auto p-2 rounded-lg text-slate-500 hover:text-teal-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-40"
-          >
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-          </button>
+          <div className="ml-auto flex items-center gap-1">
+            {(['all', 'info', 'warn'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setSeverityFilter(f)}
+                className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
+                  severityFilter === f
+                    ? 'bg-teal-600 text-white'
+                    : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                {f === 'all' ? 'Todas' : f === 'info' ? 'Clínica' : 'Alertas'}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => void load()}
+              disabled={loading}
+              aria-label={t('auditLog.refresh', 'Actualizar bitácora')}
+              title={t('auditLog.refresh', 'Actualizar bitácora')}
+              className="p-2 rounded-lg text-slate-500 hover:text-teal-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-40"
+            >
+              <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -137,7 +121,7 @@ export function AuditLogCard({ className }: { className?: string }) {
             </p>
           </div>
         ) : (
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800 max-h-80 overflow-y-auto">
             {rows.map((row) => (
               <li key={row.id} className="px-4 py-2.5 flex items-start gap-2.5">
                 <span
@@ -152,9 +136,26 @@ export function AuditLogCard({ className }: { className?: string }) {
                 />
                 <div className="min-w-0 flex-1">
                   <p className="text-[11px] leading-relaxed text-slate-700 dark:text-slate-300 break-words">
-                    {row.description || buildFallback(row)}
+                    {row.description ||
+                      buildReadableAuditDescription({
+                        action: row.action,
+                        entityType: row.entity_type,
+                        entityId: row.entity_id,
+                        actorEmail: row.actor_email,
+                        actorRole: row.actor_role,
+                        metadata: row.metadata,
+                        oldValues: row.old_values,
+                        newValues: row.new_values,
+                      })}
                   </p>
-                  <p className="text-[10px] text-slate-400 mt-0.5">{formatWhen(row.created_at)}</p>
+                  <p className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-2">
+                    <span>{formatWhen(row.created_at)}</span>
+                    {row.actor_role && (
+                      <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 capitalize">
+                        {row.actor_role}
+                      </span>
+                    )}
+                  </p>
                 </div>
               </li>
             ))}

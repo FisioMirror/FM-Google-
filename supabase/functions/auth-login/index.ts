@@ -7,6 +7,7 @@ const corsHeaders = {
 };
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { checkEdgeRateLimit, buildRateLimitResponse } from "../_shared/rateLimit.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -23,35 +24,6 @@ async function hashPassword(password: string): Promise<string> {
   return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function checkRateLimit(ip: string): Promise<boolean> {
-  const now = new Date();
-  const windowMs = 60_000;
-  const maxRequests = 10;
-
-  const { data: rateData } = await supabase
-    .from("rate_limits")
-    .select("*")
-    .eq("ip", ip)
-    .maybeSingle();
-
-  if (rateData) {
-    const last = new Date(rateData.last_request).getTime();
-    if (now.getTime() - last < windowMs && rateData.count >= maxRequests) {
-      return false;
-    }
-    await supabase
-      .from("rate_limits")
-      .update({
-        count: now.getTime() - last < windowMs ? rateData.count + 1 : 1,
-        last_request: now.toISOString(),
-      })
-      .eq("ip", ip);
-  } else {
-    await supabase.from("rate_limits").insert({ ip, count: 1, last_request: now.toISOString() });
-  }
-  return true;
-}
-
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
@@ -65,13 +37,9 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const ip = req.headers.get("x-forwarded-for") || "unknown";
-    const allowed = await checkRateLimit(ip);
-    if (!allowed) {
-      return new Response(
-        JSON.stringify({ error: "Demasiadas peticiones. Espera un minuto." }),
-        { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+    const rate = await checkEdgeRateLimit(supabase, req, "auth-login", 10, 60_000);
+    if (!rate.allowed) {
+      return buildRateLimitResponse(rate, corsHeaders);
     }
 
     const { email, password } = await req.json();

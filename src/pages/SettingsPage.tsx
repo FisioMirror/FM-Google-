@@ -13,11 +13,19 @@ import { AnimatedTabs } from '../components/ui/AnimatedTabs';
 import { useToast } from '../components/ui/toastApi';
 import { HelpSection } from '../components/ui/HelpSection';
 import { IOSInstallModal } from '../components/ui/IOSInstallModal';
+import { PWAInstallButton } from '../components/ui/InstallPrompt';
 import { EmailSystemStatusCard } from '../components/ui/EmailSystemStatusCard';
 import { cn } from '../lib/utils';
 import { supabaseUrl } from '../lib/supabase';
 import { setSpiritualModeEnabled, SPIRITUAL_SETTING_KEY } from '../lib/versiculosService';
 import { passwordSchema } from '../lib/validation';
+import {
+  getPushStatus,
+  sendTestPushNotification,
+  subscribeToPushNotifications,
+  unsubscribeFromPushNotifications,
+  type PushStatusInfo,
+} from '../lib/pushNotifications';
 
 /* ── localStorage helpers ─────────────────────────────────────── */
 function usePersistentBool(key: string, defaultValue: boolean) {
@@ -81,6 +89,54 @@ export function SettingsPage() {
   const [notifEmail, setNotifEmail] = usePersistentBool('fisio-notif-email', true);
   const [notifPush, setNotifPush] = usePersistentBool('fisio-notif-push', true);
   const [notifSound, setNotifSound] = usePersistentBool('fisio-notif-sound', true);
+  const [pushStatus, setPushStatus] = useState<PushStatusInfo>({
+    supported: false,
+    permission: 'default',
+    subscribed: false,
+    vapidConfigured: false,
+  });
+  const [pushLoading, setPushLoading] = useState(false);
+
+  useEffect(() => {
+    void getPushStatus().then(setPushStatus);
+  }, []);
+
+  const handleTogglePush = async (enable: boolean) => {
+    setPushLoading(true);
+    try {
+      if (enable) {
+        const res = await subscribeToPushNotifications(user?.id || 'local-user');
+        setNotifPush(res.ok);
+        if (res.ok) {
+          toast.success(res.message);
+        } else {
+          toast.error(res.message);
+        }
+      } else {
+        await unsubscribeFromPushNotifications(user?.id);
+        setNotifPush(false);
+        toast.info('Notificaciones push desactivadas en este dispositivo.');
+      }
+      setPushStatus(await getPushStatus());
+    } finally {
+      setPushLoading(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    setPushLoading(true);
+    try {
+      const res = await sendTestPushNotification(user?.id);
+      if (res.ok) {
+        toast.success(res.message);
+      } else {
+        toast.error(res.message);
+      }
+      setPushStatus(await getPushStatus());
+    } finally {
+      setPushLoading(false);
+    }
+  };
   const [voiceMode, setLocalVoiceMode] = useState<VoiceMode>(() => getVoiceMode());
   const [testingVoice, setTestingVoice] = useState(false);
 
@@ -630,7 +686,7 @@ export function SettingsPage() {
           <h3 className="font-semibold text-on-surface gradient-text-cyan">{t('settings.notifPrefs')}</h3>
           {[
             { icon: 'mail', color: 'text-primary', bg: 'bg-primary/10', title: 'Notificaciones por Email', desc: 'Recibe actualizaciones y recordatorios en tu correo', value: notifEmail, onChange: setNotifEmail },
-            { icon: 'notifications_active', color: 'text-secondary', bg: 'bg-secondary-container/20', title: 'Notificaciones Push', desc: 'Recibe alertas en tiempo real en tu dispositivo', value: notifPush, onChange: setNotifPush },
+            { icon: 'notifications_active', color: 'text-secondary', bg: 'bg-secondary-container/20', title: 'Notificaciones Push', desc: 'Recibe alertas en tiempo real en tu dispositivo incluso en segundo plano', value: notifPush && pushStatus.permission !== 'denied', onChange: handleTogglePush },
             { icon: 'volume_up', color: 'icon-accent-cyan', bg: 'bg-cyan-500/10', title: 'Sonido', desc: 'Reproduce un sonido al recibir notificaciones', value: notifSound, onChange: setNotifSound },
           ].map((item) => (
             <div key={item.title} className="flex items-center justify-between gap-3">
@@ -646,6 +702,40 @@ export function SettingsPage() {
               <Toggle value={item.value} onChange={item.onChange} label={item.title} />
             </div>
           ))}
+
+          {/* Estado real Web Push & Prueba */}
+          <div className="pt-3 border-t border-outline-variant/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span
+                className={cn(
+                  'px-2.5 py-1 rounded-full font-semibold',
+                  pushStatus.permission === 'granted'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : pushStatus.permission === 'denied'
+                    ? 'bg-error/15 text-error'
+                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                )}
+              >
+                {pushStatus.permission === 'granted'
+                  ? pushStatus.subscribed
+                    ? 'Web Push activo (VAPID)'
+                    : 'Permiso concedido en navegador'
+                  : pushStatus.permission === 'denied'
+                  ? 'Bloqueado en navegador'
+                  : pushStatus.supported
+                  ? 'Pendiente de autorización'
+                  : 'No soportado en este navegador'}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={pushLoading || !pushStatus.supported}
+              onClick={handleTestPush}
+              className="px-4 py-2 rounded-xl bg-teal-600/10 hover:bg-teal-600/20 text-teal-700 dark:text-teal-300 text-xs font-semibold transition-all disabled:opacity-50"
+            >
+              {pushLoading ? 'Verificando...' : 'Probar notificación push'}
+            </button>
+          </div>
         </div>
       </GlassPanel>
 
@@ -842,12 +932,15 @@ export function SettingsPage() {
             <p className="text-xs text-on-surface-variant">{t('settings.installIosSub')}</p>
           </div>
         </div>
-        <button
-          onClick={() => setShowIOSModal(true)}
-          className="px-4 py-2.5 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 font-semibold text-sm transition-all"
-        >
-          Ver Instrucciones iOS
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <PWAInstallButton />
+          <button
+            onClick={() => setShowIOSModal(true)}
+            className="px-4 py-2.5 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 font-semibold text-sm transition-all"
+          >
+            Ver Instrucciones iOS
+          </button>
+        </div>
       </GlassPanel>
 
       <GlassPanel className="p-6 rounded-2xl relative overflow-hidden">

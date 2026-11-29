@@ -21,6 +21,7 @@ import { buildExerciseDefinition, getExerciseDescription } from '../data/exercis
 import { UNIFIED_DEMO_PATIENTS } from '../data/unifiedDemoData';
 import { isDemoAccount } from '../lib/demoAuth';
 import { currentLocale } from '../lib/format';
+import { logRoutineAssigned } from '../lib/auditService';
 import { ROUTINE_PHASES, type RoutinePhase } from '../types';
 
 export interface Exercise {
@@ -500,6 +501,19 @@ export function ExercisesPage() {
         repeticiones: assignExercise.repeticiones ?? 10,
       });
       if (peErr) throw peErr;
+
+      const matchedPatient = patients.find((p) => p.id === selectedPatientId);
+      const matchedPatientName = matchedPatient
+        ? `${matchedPatient.nombre} ${matchedPatient.apellido || ''}`.trim()
+        : 'Paciente';
+
+      void logRoutineAssigned({
+        therapistId: user.id,
+        therapistEmail: user.email,
+        patientId: selectedPatientId,
+        patientName: matchedPatientName,
+        routineName: assignExercise.nombre,
+      });
 
       setAssignExercise(null);
       setSelectedPatientId(null);

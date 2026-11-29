@@ -1,3 +1,5 @@
+import { enforceRateLimit } from './_rateLimit.js';
+
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -8,6 +10,10 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') {
     return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
+
+  if (!(await enforceRateLimit(req, res, 'transcribe-audio'))) {
+    return;
   }
 
   try {

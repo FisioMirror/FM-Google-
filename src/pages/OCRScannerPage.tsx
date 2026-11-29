@@ -16,6 +16,7 @@ import { MedicalIcon } from '../components/ui/MedicalIcon';
 import { EmailFeatureModal } from '../components/ui/EmailFeatureModal';
 import { notifyTokenCreated } from '../lib/notificationService';
 import { patientProfileSchema, PLACEHOLDERS, SELECT_OPTIONS, formatZodError } from '../lib/validation';
+import { consumePendingPWAPayload, PWA_IMPORTED_EVENT } from '../lib/pwaCapabilities';
 import { cn } from '../lib/utils';
 
 type Step = 1 | 2 | 3 | 4;
@@ -74,6 +75,7 @@ interface Exercise {
   descripcion: string | null;
   grupo_muscular: string | null;
   fase_recuperacion: string | null;
+  categoria?: string | null;
 }
 
 const defaultExercises: Exercise[] = [];
@@ -110,7 +112,32 @@ export function OCRScannerPage() {
 
   useEffect(() => {
     loadExercises();
+
+    const applyImportedFiles = () => {
+      const imported = consumePendingPWAPayload();
+      if (!imported || imported.files.length === 0) return;
+
+      const docFiles = imported.files.filter(
+        (f) => f.type.startsWith('image/') || f.type === 'application/pdf'
+      );
+      const audioFile = imported.files.find((f) => f.type.startsWith('audio/'));
+
+      if (docFiles.length > 0) {
+        setFiles((prev) => [...prev, ...docFiles].slice(0, 10));
+        toast.success(`${docFiles.length} documento(s) cargado(s) en el escáner clínico`);
+      }
+      if (audioFile) {
+        setAudioBlob(audioFile);
+        setAudioURL(URL.createObjectURL(audioFile));
+        toast.success('Audio clínico cargado para transcripción');
+      }
+    };
+
+    applyImportedFiles();
+    window.addEventListener(PWA_IMPORTED_EVENT, applyImportedFiles);
+
     return () => {
+      window.removeEventListener(PWA_IMPORTED_EVENT, applyImportedFiles);
       if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
     };
   }, []);
@@ -119,7 +146,7 @@ export function OCRScannerPage() {
     try {
       const { data } = await supabase
         .from('exercises')
-        .select('id, nombre, descripcion, grupo_muscular, fase_recuperacion')
+        .select('id, nombre, descripcion, grupo_muscular, fase_recuperacion, categoria')
         .order('nombre', { ascending: true })
         .limit(20);
       if (data && data.length > 0) setExercises(data as unknown as Exercise[]);

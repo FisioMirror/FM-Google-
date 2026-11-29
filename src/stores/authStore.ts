@@ -144,7 +144,7 @@ export const useAuthStore = create<AuthState>()(
 
           if (!storedUser) {
             const raw = safeStorage.getItem(STORAGE_KEY);
-            if (!raw) return;
+            if (typeof raw !== 'string' || !raw) return;
 
             let parsed: { state?: { user?: Profile | null; storedAt?: number | null } } | null = null;
             try {

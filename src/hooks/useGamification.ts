@@ -1,5 +1,16 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { celebrateAchievement } from '../lib/confetti';
+import { useAuthStore } from '../stores/authStore';
+import {
+  deriveGamificationFromSessions,
+  fetchRemoteGamification,
+  isRealGamificationUser,
+  upsertRemoteGamification,
+  type StoredAchievementProgress,
+} from '../lib/gamificationService';
+import { enqueueOfflineAction } from '../lib/offlineDB';
+import { isOfflineOrNetworkError } from '../lib/offlineSync';
+import { createNotification } from '../lib/notificationService';
 
 export type AchievementTier = 'bronce' | 'plata' | 'oro' | 'diamante';
 
@@ -37,7 +48,16 @@ const ONBOARDING_KEY = 'fisiomirror-onboarding-done';
 const POINTS_KEY = 'fisiomirror-fisiocoins';
 const PENDING_KEY = 'fisiomirror-pending-achievement';
 const PRACTICED_KEY = 'fisiomirror-practiced-exercises';
+const LAST_SESSION_KEY = 'fisiomirror-last-session-date';
+const STREAK_KEY = 'fisiomirror-streak-days';
 const SESSION_ACHIEVEMENTS = new Set(['first_session', 'three_sessions', 'five_sessions', 'ten_sessions']);
+
+function scopedKey(base: string, userId?: string | null): string {
+  if (isRealGamificationUser(userId)) {
+    return `${base}-${userId}`;
+  }
+  return base;
+}
 
 const TIER_META: Record<AchievementTier, { color: string; glow: string; label: string }> = {
   bronce: { color: '#CD7F32', glow: 'rgba(205,127,50,0.5)', label: 'Bronce' },
@@ -55,7 +75,7 @@ const DEFAULT_ACHIEVEMENTS: Achievement[] = [
   { id: 'three_sessions', title: 'Constancia', description: 'Completa 3 sesiones de rehabilitación', tier: 'plata', icon: 'repeat', unlocked: false, unlockedAt: null, progress: 0, maxProgress: 3, versiculo: { cita: 'Gálatas 6:9', texto: 'No nos cansemos, pues, de hacer el bien; porque a su tiempo segaremos, si no desmayamos.' } },
   { id: 'five_sessions', title: 'Dedicación', description: 'Completa 5 sesiones de rehabilitación', tier: 'oro', icon: 'self_improvement', unlocked: false, unlockedAt: null, progress: 0, maxProgress: 5, versiculo: { cita: 'Proverbios 16:3', texto: 'Encomienda a Jehová tus obras, y tus pensamientos serán afirmados.' } },
   { id: 'ten_sessions', title: 'Guerrero de la Recuperación', description: 'Completa 10 sesiones de rehabilitación', tier: 'diamante', icon: 'emoji_events', unlocked: false, unlockedAt: null, progress: 0, maxProgress: 10, versiculo: { cita: 'Isaías 40:31', texto: 'Los que esperan a Jehová tendrán nuevas fuerzas; levantarán alas como las águilas; correrán, y no se cansarán.' } },
-  { id: 'streak_3', title: 'Racha de 3 Días', description: ' Practica 3 días seguidos sin interrupciones', tier: 'bronce', icon: 'local_fire_department', unlocked: false, unlockedAt: null, progress: 0, maxProgress: 3, versiculo: { cita: 'Josué 1:9', texto: 'Esfuérzate y sé valiente; no temas ni desmayes, porque Jehová tu Dios estará contigo.' } },
+  { id: 'streak_3', title: 'Racha de 3 Días', description: 'Practica 3 días seguidos sin interrupciones', tier: 'bronce', icon: 'local_fire_department', unlocked: false, unlockedAt: null, progress: 0, maxProgress: 3, versiculo: { cita: 'Josué 1:9', texto: 'Esfuérzate y sé valiente; no temas ni desmayes, porque Jehová tu Dios estará contigo.' } },
   { id: 'streak_7', title: 'Racha de 7 Días', description: 'Practica 7 días seguidos sin interrupciones', tier: 'oro', icon: 'whatshot', unlocked: false, unlockedAt: null, progress: 0, maxProgress: 7, versiculo: { cita: 'Deuteronomio 31:6', texto: 'Esforzaos y cobrad ánimo; no temáis, porque Jehová tu Dios es el que va contigo.' } },
   { id: 'perfect_form', title: 'Forma Perfecta', description: 'Alcanza el rango óptimo en un ejercicio', tier: 'plata', icon: 'verified', unlocked: false, unlockedAt: null, progress: 0, maxProgress: 1, versiculo: { cita: 'Filipenses 4:13', texto: 'Todo lo puedo en Cristo que me fortalece.' } },
   { id: 'night_owl', title: 'Lechuza Nocturna', description: 'Completa una sesión después de las 8 PM', tier: 'bronce', icon: 'nights_stay', unlocked: false, unlockedAt: null, progress: 0, maxProgress: 1, versiculo: { cita: 'Salmos 4:8', texto: 'En paz me acostaré, y asimismo dormiré; porque solo tú, Jehová, me haces vivir confiado.' } },
@@ -63,24 +83,38 @@ const DEFAULT_ACHIEVEMENTS: Achievement[] = [
   { id: 'all_exercises', title: 'Explorador', description: 'Practica 5 ejercicios distintos al menos una vez', tier: 'oro', icon: 'explore', unlocked: false, unlockedAt: null, progress: 0, maxProgress: 5, versiculo: { cita: 'Colosenses 3:23', texto: 'Y todo lo que hagáis, hacedlo de corazón, como para el Señor.' } },
 ];
 
-function loadAchievements(): Achievement[] {
+function mergeAchievementsList(
+  baseList: Achievement[],
+  incoming: StoredAchievementProgress[]
+): Achievement[] {
+  return baseList.map((def) => {
+    const found = incoming.find((s) => s.id === def.id);
+    if (!found) return def;
+    const progress = Math.min(def.maxProgress, Math.max(found.progress || 0, def.progress));
+    const unlocked = Boolean(def.unlocked || found.unlocked || progress >= def.maxProgress);
+    return {
+      ...def,
+      progress: unlocked ? def.maxProgress : progress,
+      unlocked,
+      unlockedAt: def.unlockedAt || found.unlockedAt || (unlocked ? new Date().toISOString() : null),
+    };
+  });
+}
+
+function loadAchievements(userId?: string | null): Achievement[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(scopedKey(STORAGE_KEY, userId));
     if (!raw) return DEFAULT_ACHIEVEMENTS;
-    const stored = JSON.parse(raw) as Achievement[];
-    const merged = DEFAULT_ACHIEVEMENTS.map(def => {
-      const found = stored.find(s => s.id === def.id);
-      return found ? { ...def, unlocked: found.unlocked, unlockedAt: found.unlockedAt, progress: Math.max(found.progress, def.progress) } : def;
-    });
-    return merged;
+    const stored = JSON.parse(raw) as StoredAchievementProgress[];
+    return mergeAchievementsList(DEFAULT_ACHIEVEMENTS, stored);
   } catch {
     return DEFAULT_ACHIEVEMENTS;
   }
 }
 
-function saveAchievements(achievements: Achievement[]) {
+function saveAchievements(achievements: Achievement[], userId?: string | null) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(achievements));
+    localStorage.setItem(scopedKey(STORAGE_KEY, userId), JSON.stringify(achievements));
   } catch {
     // ignore
   }
@@ -94,9 +128,9 @@ export function markOnboardingComplete() {
   localStorage.setItem(ONBOARDING_KEY, 'true');
 }
 
-function loadPendingIds(): string[] {
+function loadPendingIds(userId?: string | null): string[] {
   try {
-    const raw = localStorage.getItem(PENDING_KEY);
+    const raw = localStorage.getItem(scopedKey(PENDING_KEY, userId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string');
@@ -106,52 +140,238 @@ function loadPendingIds(): string[] {
   }
 }
 
-function savePendingIds(ids: string[]) {
+function savePendingIds(ids: string[], userId?: string | null) {
   try {
-    if (ids.length === 0) localStorage.removeItem(PENDING_KEY);
-    else localStorage.setItem(PENDING_KEY, JSON.stringify(ids));
+    const key = scopedKey(PENDING_KEY, userId);
+    if (ids.length === 0) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(ids));
   } catch {
     // ignore
   }
 }
 
-function loadPoints(): number {
+function loadPoints(userId?: string | null): number {
   try {
-    const raw = localStorage.getItem(POINTS_KEY);
-    if (!raw) return 120; // Initial welcome FisioCoins
+    const raw = localStorage.getItem(scopedKey(POINTS_KEY, userId));
+    if (!raw) return 120;
     const val = parseInt(raw, 10);
-    return isNaN(val) ? 120 : val;
+    return Number.isNaN(val) ? 120 : val;
   } catch {
     return 120;
   }
 }
 
-function savePoints(pts: number) {
+function savePoints(pts: number, userId?: string | null) {
   try {
-    localStorage.setItem(POINTS_KEY, String(pts));
+    localStorage.setItem(scopedKey(POINTS_KEY, userId), String(pts));
+  } catch {
+    // ignore
+  }
+}
+
+function loadPracticedExercises(userId?: string | null): string[] {
+  try {
+    const raw = localStorage.getItem(scopedKey(PRACTICED_KEY, userId));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePracticedExercises(list: string[], userId?: string | null) {
+  try {
+    localStorage.setItem(scopedKey(PRACTICED_KEY, userId), JSON.stringify(list));
   } catch {
     // ignore
   }
 }
 
 export function useGamification() {
-  const [points, setPoints] = useState<number>(() => loadPoints());
-  const [achievements, setAchievements] = useState<Achievement[]>(() => loadAchievements());
-  const [pendingIds, setPendingIds] = useState<string[]>(() => loadPendingIds());
-  const newlyUnlocked = achievements.find((a) => a.id === pendingIds[0] && a.unlocked) ?? null;
-  const prevUnlockedRef = useRef<Set<string>>(new Set(achievements.filter(a => a.unlocked).map(a => a.id)));
+  const user = useAuthStore((s) => s.user);
+  const userId = user?.id || null;
+  const isRealUser = isRealGamificationUser(userId);
 
+  const [points, setPoints] = useState<number>(() => loadPoints(userId));
+  const [achievements, setAchievements] = useState<Achievement[]>(() => loadAchievements(userId));
+  const [pendingIds, setPendingIds] = useState<string[]>(() => loadPendingIds(userId));
+  const [streakDays, setStreakDays] = useState<number>(() => {
+    const raw = localStorage.getItem(scopedKey(STREAK_KEY, userId));
+    return raw ? parseInt(raw, 10) || 0 : 0;
+  });
+
+  const newlyUnlocked = achievements.find((a) => a.id === pendingIds[0] && a.unlocked) ?? null;
+  const prevUnlockedRef = useRef<Set<string>>(new Set(achievements.filter((a) => a.unlocked).map((a) => a.id)));
+  const hydratedUserRef = useRef<string | null>(null);
+  const remoteTableMissingRef = useRef(false);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Re-cargar cuando cambia el usuario autenticado + hidratar desde Supabase (patient_gamification + sesiones_completadas)
   useEffect(() => {
-    savePoints(points);
-  }, [points]);
+    const localPts = loadPoints(userId);
+    const localAch = loadAchievements(userId);
+    const localPending = loadPendingIds(userId);
+    const localStreak = parseInt(localStorage.getItem(scopedKey(STREAK_KEY, userId)) || '0', 10) || 0;
+
+    setPoints(localPts);
+    setAchievements(localAch);
+    setPendingIds(localPending);
+    setStreakDays(localStreak);
+    prevUnlockedRef.current = new Set(localAch.filter((a) => a.unlocked).map((a) => a.id));
+
+    if (!isRealUser || !userId || hydratedUserRef.current === userId) {
+      return;
+    }
+
+    hydratedUserRef.current = userId;
+    let cancelled = false;
+
+    void (async () => {
+      const [{ data: remote, tableMissing }, sessionSummary] = await Promise.all([
+        fetchRemoteGamification(userId),
+        deriveGamificationFromSessions(userId),
+      ]);
+
+      if (cancelled) return;
+      remoteTableMissingRef.current = tableMissing;
+
+      const localPracticed = loadPracticedExercises(userId);
+      const mergedPracticed = Array.from(
+        new Set([
+          ...localPracticed,
+          ...(remote?.practiced_exercises || []),
+          ...(sessionSummary?.practicedExercises || []),
+        ])
+      );
+      savePracticedExercises(mergedPracticed, userId);
+
+      const mergedStreak = Math.max(localStreak, remote?.streak_days || 0);
+      setStreakDays(mergedStreak);
+      localStorage.setItem(scopedKey(STREAK_KEY, userId), String(mergedStreak));
+
+      if (remote?.last_session_date) {
+        localStorage.setItem(scopedKey(LAST_SESSION_KEY, userId), remote.last_session_date);
+      } else if (sessionSummary?.lastSessionDate) {
+        localStorage.setItem(scopedKey(LAST_SESSION_KEY, userId), sessionSummary.lastSessionDate);
+      }
+
+      const mergedPoints = Math.max(
+        localPts,
+        remote?.points ?? 120,
+        120 + (sessionSummary?.totalSessions || 0) * 50
+      );
+      setPoints(mergedPoints);
+      savePoints(mergedPoints, userId);
+
+      setAchievements((prev) => {
+        let next = remote?.achievements?.length
+          ? mergeAchievementsList(prev, remote.achievements)
+          : prev;
+
+        if (sessionSummary) {
+          const nowIso = new Date().toISOString();
+          next = next.map((ach) => {
+            if (SESSION_ACHIEVEMENTS.has(ach.id)) {
+              const p = Math.min(ach.maxProgress, Math.max(ach.progress, sessionSummary.totalSessions));
+              const unlocked = ach.unlocked || p >= ach.maxProgress;
+              return {
+                ...ach,
+                progress: unlocked ? ach.maxProgress : p,
+                unlocked,
+                unlockedAt: ach.unlockedAt || (unlocked ? nowIso : null),
+              };
+            }
+            if (ach.id === 'perfect_form' && sessionSummary.hasPerfectForm && !ach.unlocked) {
+              return { ...ach, progress: 1, unlocked: true, unlockedAt: nowIso };
+            }
+            if (ach.id === 'night_owl' && sessionSummary.hasNightOwl && !ach.unlocked) {
+              return { ...ach, progress: 1, unlocked: true, unlockedAt: nowIso };
+            }
+            if (ach.id === 'early_bird' && sessionSummary.hasEarlyBird && !ach.unlocked) {
+              return { ...ach, progress: 1, unlocked: true, unlockedAt: nowIso };
+            }
+            if (ach.id === 'all_exercises' && mergedPracticed.length > 0) {
+              const p = Math.min(ach.maxProgress, Math.max(ach.progress, mergedPracticed.length));
+              const unlocked = ach.unlocked || p >= ach.maxProgress;
+              return {
+                ...ach,
+                progress: unlocked ? ach.maxProgress : p,
+                unlocked,
+                unlockedAt: ach.unlockedAt || (unlocked ? nowIso : null),
+              };
+            }
+            return ach;
+          });
+        }
+
+        // Prevent celebration flood on historical sync
+        prevUnlockedRef.current = new Set(next.filter((a) => a.unlocked).map((a) => a.id));
+        saveAchievements(next, userId);
+        return next;
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, isRealUser]);
+
+  // Persistir puntos localmente
+  useEffect(() => {
+    savePoints(points, userId);
+  }, [points, userId]);
+
+  // Sincronización debounced hacia Supabase (patient_gamification) con cola offline
+  useEffect(() => {
+    if (!isRealUser || !userId || remoteTableMissingRef.current) return;
+
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current);
+    }
+
+    syncTimerRef.current = setTimeout(() => {
+      const payload = {
+        user_id: userId,
+        points,
+        streak_days: streakDays,
+        last_session_date: localStorage.getItem(scopedKey(LAST_SESSION_KEY, userId)) || null,
+        practiced_exercises: loadPracticedExercises(userId),
+        achievements: achievements.map((a) => ({
+          id: a.id,
+          unlocked: a.unlocked,
+          unlockedAt: a.unlockedAt,
+          progress: a.progress,
+        })),
+      };
+
+      void (async () => {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          await enqueueOfflineAction({ type: 'gamification_sync', payload });
+          return;
+        }
+        const res = await upsertRemoteGamification(payload);
+        if (res.tableMissing) {
+          remoteTableMissingRef.current = true;
+          return;
+        }
+        if (!res.ok && isOfflineOrNetworkError(res.error)) {
+          await enqueueOfflineAction({ type: 'gamification_sync', payload });
+        }
+      })();
+    }, 650);
+
+    return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    };
+  }, [achievements, points, streakDays, userId, isRealUser]);
 
   const addPoints = useCallback((amount: number) => {
     setPoints((prev) => {
-      const next = prev + amount;
-      savePoints(next);
+      const next = Math.max(0, prev + amount);
+      savePoints(next, userId);
       return next;
     });
-  }, []);
+  }, [userId]);
 
   const currentLevel = (() => {
     for (let i = PLAYER_LEVELS.length - 1; i >= 0; i--) {
@@ -168,12 +388,11 @@ export function useGamification() {
     : 100;
 
   useEffect(() => {
-    saveAchievements(achievements);
-    const currentUnlocked = new Set(achievements.filter(a => a.unlocked).map(a => a.id));
-    const newly = achievements.filter(a => a.unlocked && !prevUnlockedRef.current.has(a.id));
+    saveAchievements(achievements, userId);
+    const currentUnlocked = new Set(achievements.filter((a) => a.unlocked).map((a) => a.id));
+    const newly = achievements.filter((a) => a.unlocked && !prevUnlockedRef.current.has(a.id));
+
     if (newly.length > 0) {
-      // Filtrar para evitar que salten bronce, plata y oro seguidos si se alcanzan varias metas juntas:
-      // Solo encolamos para el modal el nivel más alto de cada familia progresiva.
       const tieredFamilies = [
         ['first_session', 'three_sessions', 'five_sessions', 'ten_sessions'],
         ['streak_3', 'streak_7'],
@@ -182,7 +401,7 @@ export function useGamification() {
       const filteredForModal = newly.filter((ach) => {
         for (const family of tieredFamilies) {
           if (family.includes(ach.id)) {
-            const unlockedInFamily = family.filter(id => newly.some(n => n.id === id));
+            const unlockedInFamily = family.filter((id) => newly.some((n) => n.id === id));
             const highestId = unlockedInFamily[unlockedInFamily.length - 1];
             return ach.id === highestId;
           }
@@ -192,54 +411,63 @@ export function useGamification() {
 
       setPendingIds((prev) => {
         const merged = [...prev, ...filteredForModal.map((a) => a.id).filter((id) => !prev.includes(id))];
-        savePendingIds(merged);
+        savePendingIds(merged, userId);
         return merged;
       });
-      addPoints(100 * newly.length); // FisioCoins otorgados por cada logro real
+
+      addPoints(100 * newly.length);
       celebrateAchievement();
+
+      // Notificación real persistida para el usuario cuando desbloquea medallas reales
+      if (userId) {
+        const topBadge = filteredForModal[0] || newly[0];
+        if (topBadge) {
+          void createNotification({
+            userId,
+            type: 'logro',
+            title: `¡Logro desbloqueado: ${topBadge.title}!`,
+            message: `${topBadge.description} (+${100 * newly.length} FisioCoins)`,
+            link: '/stats',
+          });
+        }
+      }
     }
     prevUnlockedRef.current = currentUnlocked;
-  }, [achievements, addPoints]);
+  }, [achievements, addPoints, userId]);
 
-  // Descarta IDs pendientes que ya no estén desbloqueados (datos viejos).
   useEffect(() => {
     setPendingIds((prev) => {
       const next = prev.filter((id) => achievements.some((a) => a.id === id && a.unlocked));
       if (next.length === prev.length) return prev;
-      savePendingIds(next);
+      savePendingIds(next, userId);
       return next;
     });
-  }, [achievements]);
+  }, [achievements, userId]);
 
   const recordSession = useCallback((options?: { quality?: number; exerciseName?: string; at?: Date }) => {
     const now = options?.at ?? new Date();
     const today = now.toISOString().split('T')[0];
-    const lastSessionDate = localStorage.getItem('fisiomirror-last-session-date');
+    const lastKey = scopedKey(LAST_SESSION_KEY, userId);
+    const lastSessionDate = localStorage.getItem(lastKey);
     if (lastSessionDate !== today) {
-      localStorage.setItem('fisiomirror-last-session-date', today);
-      addPoints(50); // 50 FisioCoins por día con sesión
+      localStorage.setItem(lastKey, today);
+      addPoints(50);
     }
 
-    // Ejercicios distintos practicados (para el logro Explorador).
     let practicedCount = 0;
     if (options?.exerciseName) {
-      try {
-        const raw = localStorage.getItem(PRACTICED_KEY);
-        const names: string[] = raw ? JSON.parse(raw) : [];
-        if (!names.includes(options.exerciseName)) {
-          names.push(options.exerciseName);
-          localStorage.setItem(PRACTICED_KEY, JSON.stringify(names));
-        }
-        practicedCount = names.length;
-      } catch {
-        practicedCount = 1;
+      const names = loadPracticedExercises(userId);
+      if (!names.includes(options.exerciseName)) {
+        names.push(options.exerciseName);
+        savePracticedExercises(names, userId);
       }
+      practicedCount = names.length;
     }
 
     const hour = now.getHours();
     const quality = options?.quality ?? 0;
 
-    setAchievements(prev => {
+    setAchievements((prev) => {
       const updated = [...prev];
 
       updated.forEach((ach, idx) => {
@@ -277,10 +505,16 @@ export function useGamification() {
 
       return updated;
     });
-  }, [addPoints]);
+  }, [addPoints, userId]);
 
   const recordStreak = useCallback((days: number) => {
-    setAchievements(prev => {
+    setStreakDays((prev) => {
+      const next = Math.max(prev, days);
+      localStorage.setItem(scopedKey(STREAK_KEY, userId), String(next));
+      return next;
+    });
+
+    setAchievements((prev) => {
       const updated = [...prev];
       updated.forEach((ach, idx) => {
         if (ach.unlocked || !ach.id.startsWith('streak_')) return;
@@ -293,12 +527,11 @@ export function useGamification() {
       });
       return updated;
     });
-  }, []);
+  }, [userId]);
 
-  // Sincroniza el progreso con el total real de sesiones (sin duplicar al guardar).
   const syncSessionProgress = useCallback((total: number) => {
     if (!Number.isFinite(total) || total <= 0) return;
-    setAchievements(prev => {
+    setAchievements((prev) => {
       const updated = [...prev];
       updated.forEach((ach, idx) => {
         if (ach.unlocked || !SESSION_ACHIEVEMENTS.has(ach.id)) return;
@@ -316,8 +549,8 @@ export function useGamification() {
   const unlockSpecial = useCallback((achievementId: string) => {
     if (achievements.find((a) => a.id === achievementId)?.unlocked) return;
     addPoints(75);
-    setAchievements(prev => {
-      const idx = prev.findIndex(a => a.id === achievementId);
+    setAchievements((prev) => {
+      const idx = prev.findIndex((a) => a.id === achievementId);
       if (idx === -1 || prev[idx].unlocked) return prev;
       const updated = [...prev];
       updated[idx] = { ...updated[idx], unlocked: true, progress: updated[idx].maxProgress, unlockedAt: new Date().toISOString() };
@@ -328,12 +561,12 @@ export function useGamification() {
   const dismissUnlock = useCallback(() => {
     setPendingIds((prev) => {
       const next = prev.slice(1);
-      savePendingIds(next);
+      savePendingIds(next, userId);
       return next;
     });
-  }, []);
+  }, [userId]);
 
-  const unlockedCount = achievements.filter(a => a.unlocked).length;
+  const unlockedCount = achievements.filter((a) => a.unlocked).length;
   const totalProgress = achievements.reduce((sum, a) => sum + (a.unlocked ? 1 : a.progress / a.maxProgress), 0) / achievements.length;
 
   return {
@@ -351,5 +584,6 @@ export function useGamification() {
     currentLevel,
     nextLevel,
     levelProgressPercent,
+    streakDays,
   };
 }

@@ -15,7 +15,7 @@ import { ReassignRoutineModal } from '../components/ReassignRoutineModal';
 import { runAIJob, ocrUpdatePatient, fileToBase64 } from '../lib/ai';
 import { formatAIReport } from '../lib/formatReport';
 import { useAuthStore } from '../stores/authStore';
-import { logPatientRecordAccess } from '../lib/auditService';
+import { logPatientRecordAccess, logAuditEvent } from '../lib/auditService';
 import { getUnifiedPatientById } from '../data/unifiedDemoData';
 import { cn, isValidUUID } from '../lib/utils';
 import { PatientStatisticsView } from '../components/patient/PatientStatisticsView';
@@ -1082,6 +1082,19 @@ export function PatientDetailPage() {
                     updates['updated_at'] = new Date().toISOString();
                     if (!isValidUUID(patient.id)) {
                       setPatient((prev) => prev ? { ...prev, ...updates } : null);
+                      void logAuditEvent({
+                        action: 'CLINICAL_RECORD_UPDATED',
+                        entityType: 'profiles',
+                        entityId: patient.id,
+                        actorId: user?.id,
+                        actorEmail: user?.email,
+                        actorRole: user?.role || 'fisioterapeuta',
+                        metadata: {
+                          patient_name: patient.full_name,
+                          updated_fields: Object.keys(updates).filter((k) => k !== 'updated_at'),
+                          source: 'PatientDetailPage_OCR_Demo',
+                        },
+                      });
                       toast.success('Expediente actualizado en memoria (Modo Demo)');
                       setShowOcrUpdateModal(false);
                       setOcrSuggestedChanges(null);
@@ -1093,6 +1106,19 @@ export function PatientDetailPage() {
                       if (error) {
                         toast.error('Error al actualizar: ' + error.message);
                       } else {
+                        void logAuditEvent({
+                          action: 'CLINICAL_RECORD_UPDATED',
+                          entityType: 'profiles',
+                          entityId: patient.id,
+                          actorId: user?.id,
+                          actorEmail: user?.email,
+                          actorRole: user?.role || 'fisioterapeuta',
+                          metadata: {
+                            patient_name: patient.full_name,
+                            updated_fields: Object.keys(updates).filter((k) => k !== 'updated_at'),
+                            source: 'PatientDetailPage_OCR',
+                          },
+                        });
                         toast.success('Expediente actualizado correctamente');
                         setShowOcrUpdateModal(false);
                         setOcrSuggestedChanges(null);

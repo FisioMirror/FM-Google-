@@ -13,6 +13,8 @@ import { isValidUUID, cn } from '../lib/utils';
 import { speakHumanVoice, stopHumanVoice } from '../lib/humanVoice';
 import { notifySessionCompleted, notifyPainReported, createNotification } from '../lib/notificationService';
 import { DEMO_FISIO_PROFILE } from '../data/demoProfiles';
+import { enqueueOfflineAction } from '../lib/offlineDB';
+import { isOfflineOrNetworkError } from '../lib/offlineSync';
 import { updatePresenceStatus } from '../lib/presenceService';
 import { isSpiritualModeEnabled, getVersiculoContextual, type Versiculo } from '../lib/versiculosService';
 import { BookOpen } from 'lucide-react';
@@ -569,8 +571,49 @@ export function ARMirrorPage() {
       };
 
       const isRealUser = isValidUUID(user.id);
+      const earnedXp = currentSet * 15 + 50 + (qualityScore >= 80 ? 25 : 0);
+
+      const queueRealSessionOffline = async () => {
+        await enqueueOfflineAction({
+          type: 'ar_session',
+          payload: {
+            paciente_id: user.id,
+            patientName: user.full_name || 'Paciente',
+            ejercicio_nombre: exerciseName,
+            duracion_segundos: timer,
+            repeticiones: completedReps,
+            calidad_ejecucion: qualityScore,
+            calidad_promedio: qualityScore,
+            ejercicios: ejerciciosData,
+            adherencia,
+            notas: aiFeedbackRef.current,
+            metricas,
+            compensaciones_detectadas: compensation ? { tipo: compensation } : null,
+            dolor_reportado: reportData?.dolor_despues ?? null,
+            reportData,
+            achievementTitle: t('ar.sessionComplete'),
+            achievementMessage: `${Math.round(qualityScore)}% · "${exerciseName}" (${completedReps} ${t('ar.repsLabel')})`,
+          },
+        });
+        gamification.addPoints(earnedXp);
+        gamification.recordSession({ quality: qualityScore, exerciseName });
+        toast.info(
+          `+${earnedXp} XP · ${t(
+            'ar.savedOfflineToast',
+            'Sesión guardada sin conexión. Se sincronizará automáticamente al recuperar la red.'
+          )}`
+        );
+        sessionStorage.removeItem('ar_session_backup');
+        setShowPainReport(false);
+        setShowFinishModal(true);
+      };
 
       if (isRealUser) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          await queueRealSessionOffline();
+          return;
+        }
+
         const { data: sessionData, error: sessionError } = await supabase
           .from('sesiones_completadas')
           .insert({
@@ -590,7 +633,13 @@ export function ARMirrorPage() {
           .select('id')
           .single();
 
-        if (sessionError) throw sessionError;
+        if (sessionError) {
+          if (isOfflineOrNetworkError(sessionError)) {
+            await queueRealSessionOffline();
+            return;
+          }
+          throw sessionError;
+        }
 
         if (reportData && sessionData?.id) {
           const { error: reportError } = await supabase.from('post_session_reports').insert({
@@ -697,7 +746,6 @@ export function ARMirrorPage() {
         }
       }
 
-      const earnedXp = currentSet * 15 + 50 + (qualityScore >= 80 ? 25 : 0);
       gamification.addPoints(earnedXp);
       gamification.recordSession({ quality: qualityScore, exerciseName });
       toast.success(`+${earnedXp} XP`);
@@ -705,6 +753,67 @@ export function ARMirrorPage() {
       setShowPainReport(false);
       setShowFinishModal(true);
     } catch (e) {
+      if (isValidUUID(user.id) && isOfflineOrNetworkError(e)) {
+        try {
+          const completedReps = completedRepsTotal;
+          const ejerciciosData = [
+            {
+              nombre: exerciseName,
+              series: currentSet,
+              repeticiones: completedReps,
+              duracion_segundos: timer,
+              calidad_promedio: qualityScore,
+            },
+          ];
+          const targetTotal = targetReps * totalSets;
+          const adherencia =
+            targetTotal > 0 ? Math.min(100, Math.round((completedReps / targetTotal) * 100)) : 0;
+          const metricas = {
+            max_angle: Math.round(peakAngleRef.current),
+            avg_angle:
+              angleSamplesRef.current > 0
+                ? Math.round(angleSumRef.current / angleSamplesRef.current)
+                : null,
+            samples: angleSamplesRef.current,
+          };
+          const earnedXp = currentSet * 15 + 50 + (qualityScore >= 80 ? 25 : 0);
+          await enqueueOfflineAction({
+            type: 'ar_session',
+            payload: {
+              paciente_id: user.id,
+              patientName: user.full_name || 'Paciente',
+              ejercicio_nombre: exerciseName,
+              duracion_segundos: timer,
+              repeticiones: completedReps,
+              calidad_ejecucion: qualityScore,
+              calidad_promedio: qualityScore,
+              ejercicios: ejerciciosData,
+              adherencia,
+              notas: aiFeedbackRef.current,
+              metricas,
+              compensaciones_detectadas: compensation ? { tipo: compensation } : null,
+              dolor_reportado: reportData?.dolor_despues ?? null,
+              reportData,
+              achievementTitle: t('ar.sessionComplete'),
+              achievementMessage: `${Math.round(qualityScore)}% · "${exerciseName}" (${completedReps} ${t('ar.repsLabel')})`,
+            },
+          });
+          gamification.addPoints(earnedXp);
+          gamification.recordSession({ quality: qualityScore, exerciseName });
+          toast.info(
+            `+${earnedXp} XP · ${t(
+              'ar.savedOfflineToast',
+              'Sesión guardada sin conexión. Se sincronizará automáticamente al recuperar la red.'
+            )}`
+          );
+          sessionStorage.removeItem('ar_session_backup');
+          setShowPainReport(false);
+          setShowFinishModal(true);
+          return;
+        } catch {
+          // Fall through to generic toast error
+        }
+      }
       console.error('Error saving session:', (e as Error).message);
       toast.error((e as Error).message);
     }

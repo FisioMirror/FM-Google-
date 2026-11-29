@@ -7,6 +7,7 @@ const corsHeaders = {
 };
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { checkEdgeRateLimit, buildRateLimitResponse } from "../_shared/rateLimit.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -36,6 +37,11 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
+    const rate = await checkEdgeRateLimit(supabase, req, "patient-activate", 8, 60_000);
+    if (!rate.allowed) {
+      return buildRateLimitResponse(rate, corsHeaders);
+    }
+
     const { token, email, password } = await req.json();
 
     if (!token || !email || !password) {

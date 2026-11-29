@@ -13,6 +13,7 @@ import { QuickVoiceSelector } from '../components/ui/QuickVoiceSelector';
 import { isValidUUID } from '../lib/utils';
 import { PRIMARY_DEMO_PATIENT } from '../data/unifiedDemoData';
 import { currentLocale } from '../lib/format';
+import { consumePendingPWAPayload, PWA_IMPORTED_EVENT } from '../lib/pwaCapabilities';
 import { useTranslation } from 'react-i18next';
 
 // Minimal Web Speech API typings
@@ -163,6 +164,41 @@ export function AIAssistantPage() {
   useEffect(() => {
     loadConversation();
   }, [loadConversation]);
+
+  useEffect(() => {
+    const applyImported = async () => {
+      const imported = consumePendingPWAPayload();
+      if (!imported) return;
+
+      const textParts = [imported.title, imported.text, imported.url].filter(Boolean);
+      if (textParts.length > 0) {
+        setInput((prev) => (prev ? `${prev}\n${textParts.join(' — ')}` : textParts.join(' — ')));
+      }
+
+      const imageFiles = imported.files.filter((f) => f.type.startsWith('image/')).slice(0, 3);
+      if (imageFiles.length > 0) {
+        const encoded = await Promise.all(
+          imageFiles.map(
+            (file) =>
+              new Promise<string>((resolve) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+                reader.readAsDataURL(file);
+              })
+          )
+        );
+        const valid = encoded.filter(Boolean);
+        if (valid.length > 0) {
+          setImages((prev) => [...prev, ...valid].slice(0, 4));
+        }
+      }
+    };
+
+    void applyImported();
+    const onImported = () => void applyImported();
+    window.addEventListener(PWA_IMPORTED_EVENT, onImported);
+    return () => window.removeEventListener(PWA_IMPORTED_EVENT, onImported);
+  }, []);
 
   const handleClearChat = async () => {
     humanVoice.stop();

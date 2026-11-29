@@ -17,6 +17,9 @@ import { DEMO_FISIO_PROFILE } from '../data/demoProfiles';
 import { isValidUUID } from '../lib/utils';
 import { isDemoAccount } from '../lib/demoAuth';
 import { notifyPainReported } from '../lib/notificationService';
+import { logAuditEvent } from '../lib/auditService';
+import { enqueueOfflineAction, getMeta, getSyncQueue, setMeta, type OfflineQueueItem } from '../lib/offlineDB';
+import { isOfflineOrNetworkError, OFFLINE_SYNCED_EVENT } from '../lib/offlineSync';
 import { BorderBeam } from '../components/ui/BorderBeam';
 import { CardSpotlight } from '../components/ui/CardSpotlight';
 import { PulsatingButton } from '../components/ui/PulsatingButton';
@@ -159,8 +162,37 @@ export function PatientDashboard() {
         return;
       }
 
+      const payload = {
+        paciente_id: user.id,
+        patientName: user.full_name || 'Paciente',
+        nivel: pain,
+      };
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        await enqueueOfflineAction({ type: 'pain_report', payload });
+        toast.info(
+          t(
+            'pain.savedOfflineToast',
+            'Sin conexión: reporte guardado localmente y se enviará al recuperar la red.'
+          )
+        );
+        return;
+      }
+
       const { error } = await supabase.from('pain_reports').insert({ paciente_id: user.id, nivel: pain });
-      if (error) throw error;
+      if (error) {
+        if (isOfflineOrNetworkError(error)) {
+          await enqueueOfflineAction({ type: 'pain_report', payload });
+          toast.info(
+            t(
+              'pain.savedOfflineToast',
+              'Sin conexión: reporte guardado localmente y se enviará al recuperar la red.'
+            )
+          );
+          return;
+        }
+        throw error;
+      }
 
       if (pain > 0) {
         try {
@@ -183,8 +215,36 @@ export function PatientDashboard() {
         }
       }
 
+      void logAuditEvent({
+        action: 'PAIN_REPORT_CREATED',
+        entityType: 'pain_reports',
+        entityId: user.id,
+        actorId: user.id,
+        actorEmail: user.email,
+        actorRole: 'paciente',
+        severity: pain >= 7 ? 'warn' : 'info',
+        metadata: { pain_level: pain },
+      });
+
       toast.success(t('pain.savedToast'));
     } catch (err) {
+      if (user?.id && isValidUUID(user.id) && isOfflineOrNetworkError(err)) {
+        await enqueueOfflineAction({
+          type: 'pain_report',
+          payload: {
+            paciente_id: user.id,
+            patientName: user.full_name || 'Paciente',
+            nivel: pain,
+          },
+        });
+        toast.info(
+          t(
+            'pain.savedOfflineToast',
+            'Sin conexión: reporte guardado localmente y se enviará al recuperar la red.'
+          )
+        );
+        return;
+      }
       console.error('pain_reports insert', err);
       toast.error(t('pain.saveError'));
     } finally {
@@ -263,19 +323,64 @@ export function PatientDashboard() {
         return;
       }
 
-      const { count: sessions } = await supabase
+      const { count: sessions, error: sessionsErr } = await supabase
         .from('sesiones_completadas')
         .select('*', { count: 'exact', head: true })
         .eq('paciente_id', user.id);
 
       const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
-      const { data: recentSessions } = await supabase
+      const { data: recentSessions, error: recentErr } = await supabase
         .from('sesiones_completadas')
         .select('duracion_segundos, fecha')
         .eq('paciente_id', user.id)
         .gte('fecha', weekAgo);
 
-      const weeklyMin = (recentSessions?.reduce((sum, s) => sum + (s.duracion_segundos ?? 0), 0) ?? 0) / 60 || 0;
+      const pendingQueue = await getSyncQueue();
+      const pendingAr = pendingQueue.filter(
+        (item): item is Extract<OfflineQueueItem, { type: 'ar_session' }> =>
+          item.type === 'ar_session' && item.payload.paciente_id === user.id
+      );
+
+      if ((sessionsErr || recentErr) && (typeof navigator !== 'undefined' && !navigator.onLine || isOfflineOrNetworkError(sessionsErr || recentErr))) {
+        const cached = await getMeta<{
+          kpi: PatientKpi;
+          weekActivity: WeekActivity[];
+          therapist: string | null;
+          exercises: AssignedExercise[];
+          allSessionDates: string[];
+        }>(`patient_dashboard_${user.id}`);
+        if (cached) {
+          const pendingMin = Math.round(
+            pendingAr.reduce((sum, item) => sum + (item.payload.duracion_segundos || 0), 0) / 60
+          );
+          setKpi({
+            ...cached.kpi,
+            totalSessions: cached.kpi.totalSessions + pendingAr.length,
+            weeklyMinutes: cached.kpi.weeklyMinutes + pendingMin,
+          });
+          setWeekActivity(cached.weekActivity);
+          setTherapist(cached.therapist);
+          setExercises(cached.exercises);
+          setAllSessionDates(
+            [
+              ...cached.allSessionDates,
+              ...pendingAr.map((item) => item.createdAt),
+            ]
+              .map((d) => new Date(d))
+              .filter((d) => !isNaN(d.getTime()))
+          );
+          return;
+        }
+      }
+
+      const pendingRecentMin = pendingAr.reduce(
+        (sum, item) => sum + (item.payload.duracion_segundos || 0),
+        0
+      );
+      const weeklyMin =
+        ((recentSessions?.reduce((sum, s) => sum + (s.duracion_segundos ?? 0), 0) ?? 0) +
+          pendingRecentMin) /
+          60 || 0;
 
       const { data: allSessions } = await supabase
         .from('sesiones_completadas')
@@ -283,8 +388,13 @@ export function PatientDashboard() {
         .eq('paciente_id', user.id)
         .order('fecha', { ascending: false });
 
-      const streak = computeStreak(allSessions?.map((s) => s.fecha) || []);
-      setAllSessionDates((allSessions ?? []).map((s) => new Date(s.fecha)).filter((d) => !isNaN(d.getTime())));
+      const allDateStrings = [
+        ...(allSessions?.map((s) => s.fecha) || []),
+        ...pendingAr.map((item) => item.createdAt),
+      ];
+      const streak = computeStreak(allDateStrings);
+      const parsedDates = allDateStrings.map((s) => new Date(s)).filter((d) => !isNaN(d.getTime()));
+      setAllSessionDates(parsedDates);
 
       const dayMap = new Map<string, number>();
       for (let i = 6; i >= 0; i--) {
@@ -295,6 +405,12 @@ export function PatientDashboard() {
       recentSessions?.forEach((s) => {
         const key = new Date(s.fecha).toISOString().split('T')[0];
         if (dayMap.has(key)) dayMap.set(key, (dayMap.get(key) || 0) + (s.duracion_segundos ?? 0) / 60);
+      });
+      pendingAr.forEach((item) => {
+        const key = new Date(item.createdAt).toISOString().split('T')[0];
+        if (dayMap.has(key)) {
+          dayMap.set(key, (dayMap.get(key) || 0) + (item.payload.duracion_segundos || 0) / 60);
+        }
       });
       const activity: WeekActivity[] = [];
       const keys = Array.from(dayMap.keys());
@@ -325,40 +441,58 @@ export function PatientDashboard() {
       }
       setTherapist(therapistName);
 
-      setKpi({
+      const nextKpi: PatientKpi = {
         streak,
-        totalSessions: sessions ?? 0,
+        totalSessions: (sessions ?? 0) + pendingAr.length,
         weeklyMinutes: Math.round(weeklyMin),
         isDemo: false,
-      });
+      };
+      setKpi(nextKpi);
 
+      let mappedExercises: AssignedExercise[] = [];
       if (patientExercises && patientExercises.length > 0) {
-        setExercises(
-          patientExercises.map((ex: any) => {
-            const exMeta = Array.isArray(ex.ejercicio) ? ex.ejercicio[0] : ex.ejercicio;
-            const fallbackSpec = lookupDefaultExerciseSpec(ex.ejercicio_nombre, ex.ejercicio_id);
-            const articulacion = exMeta?.articulacion ?? fallbackSpec?.articulacion;
-            const anguloObjetivo =
-              typeof exMeta?.angulo_objetivo === 'number'
-                ? exMeta.angulo_objetivo
-                : fallbackSpec?.angulo_objetivo;
-            const lado = exMeta?.lado ?? fallbackSpec?.lado;
-            return {
-              id: ex.id,
-              ejercicioId: ex.ejercicio_id ?? undefined,
-              name: ex.ejercicio_nombre || 'Ejercicio de Rehabilitación',
-              subtitle: `${ex.series || 3} series · ${ex.repeticiones || 10} reps${
-                typeof anguloObjetivo === 'number' ? ` · ${anguloObjetivo}°` : ''
-              }`,
-              icon: 'self_improvement',
-              articulacion,
-              anguloObjetivo,
-              lado,
-              series: ex.series || 3,
-              repeticiones: ex.repeticiones || 10,
-            };
-          })
-        );
+        mappedExercises = patientExercises.map((ex: any) => {
+          const exMeta = Array.isArray(ex.ejercicio) ? ex.ejercicio[0] : ex.ejercicio;
+          const fallbackSpec = lookupDefaultExerciseSpec(ex.ejercicio_nombre, ex.ejercicio_id);
+          const articulacion = exMeta?.articulacion ?? fallbackSpec?.articulacion;
+          const anguloObjetivo =
+            typeof exMeta?.angulo_objetivo === 'number'
+              ? exMeta.angulo_objetivo
+              : fallbackSpec?.angulo_objetivo;
+          const lado = exMeta?.lado ?? fallbackSpec?.lado;
+          return {
+            id: ex.id,
+            ejercicioId: ex.ejercicio_id ?? undefined,
+            name: ex.ejercicio_nombre || 'Ejercicio de Rehabilitación',
+            subtitle: `${ex.series || 3} series · ${ex.repeticiones || 10} reps${
+              typeof anguloObjetivo === 'number' ? ` · ${anguloObjetivo}°` : ''
+            }`,
+            icon: 'self_improvement',
+            articulacion,
+            anguloObjetivo,
+            lado,
+            series: ex.series || 3,
+            repeticiones: ex.repeticiones || 10,
+          };
+        });
+        setExercises(mappedExercises);
+      }
+
+      if (!sessionsErr && !recentErr) {
+        void setMeta(`patient_dashboard_${user.id}`, {
+          kpi: {
+            streak,
+            totalSessions: sessions ?? 0,
+            weeklyMinutes: Math.round(
+              (recentSessions?.reduce((sum, s) => sum + (s.duracion_segundos ?? 0), 0) ?? 0) / 60
+            ),
+            isDemo: false,
+          },
+          weekActivity: activity,
+          therapist: therapistName,
+          exercises: mappedExercises,
+          allSessionDates: allSessions?.map((s) => s.fecha) || [],
+        });
       }
 
       // Si no hay datos reales, mostrar estados vacíos honestos (solo para cuentas demo)
@@ -419,6 +553,14 @@ export function PatientDashboard() {
 
   useEffect(() => {
     loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    const handleSynced = () => {
+      void loadData();
+    };
+    window.addEventListener(OFFLINE_SYNCED_EVENT, handleSynced);
+    return () => window.removeEventListener(OFFLINE_SYNCED_EVENT, handleSynced);
   }, [loadData]);
 
 

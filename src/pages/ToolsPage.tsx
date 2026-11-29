@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/ui/Icon';
 import { GlassPanel } from '../components/ui/Glass';
 import { useToast } from '../components/ui/toastApi';
@@ -7,6 +8,7 @@ import { useAuthStore } from '../stores/authStore';
 import { supabase } from '../lib/supabase';
 import { runAIJob, fileToBase64 } from '../lib/ai';
 import { exportSimplePDF, exportPremiumPDF, type PDFPatientData } from '../lib/pdfExport';
+import { logAuditEvent, logReportExport } from '../lib/auditService';
 import { formatAIReport } from '../lib/formatReport';
 import { Spinner } from '../components/ui/Loader';
 import { LoadingText } from '../components/ui/LoadingText';
@@ -43,6 +45,10 @@ type BmiCategory = 'under' | 'healthy' | 'over' | 'obese';
 
 export function ToolsPage() {
   const { t, i18n } = useTranslation();
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const initialTab =
+    requestedTab === 'ocr' ? 'ocr' : requestedTab === 'ia' || requestedTab === 'notes' ? 'ia' : 'todas';
   const toast = useToast();
   const user = useAuthStore((s) => s.user);
   const [bmi, setBmi] = useState(23.5);
@@ -137,6 +143,15 @@ export function ToolsPage() {
     loadPatients();
     loadChatHistory();
   }, [loadPatients, loadChatHistory]);
+
+  useEffect(() => {
+    if (requestedTab === 'notes') {
+      const timer = window.setTimeout(() => {
+        document.getElementById('tool-summary')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 250);
+      return () => window.clearTimeout(timer);
+    }
+  }, [requestedTab]);
 
 
   const handleScan = async () => {
@@ -401,6 +416,7 @@ Si un campo no es visible en el documento, déjalo como string vacío. Responde 
 
       if (pdfMode === 'simple') {
         exportSimplePDF(pdfData, `FisioMirror_${pdfData.patientName}.pdf`);
+        void logReportExport(user?.id, user?.email, selectedPatient, 'PDF_SIMPLE_EVOLUCION');
         toast.success('PDF descargado correctamente');
       } else {
         const result = await runAIJob('pdf_report', {
@@ -414,6 +430,7 @@ Si un campo no es visible en el documento, déjalo como string vacío. Responde 
 
         if (result.success && result.result) {
           await exportPremiumPDF(pdfData, `FisioMirror_IA_${pdfData.patientName}.pdf`, result.result);
+          void logReportExport(user?.id, user?.email, selectedPatient, 'PDF_PREMIUM_IA');
           toast.success('PDF con IA descargado correctamente');
         } else {
           toast.error(result.error || 'Error generando PDF con IA');
@@ -1252,7 +1269,7 @@ Si un campo no es visible en el documento, déjalo como string vacío. Responde 
                 </div>
               ) },
             ]}
-            defaultTab="todas"
+            defaultTab={initialTab}
           />
         </div>
 
@@ -1370,6 +1387,18 @@ Si un campo no es visible en el documento, déjalo como string vacío. Responde 
                       try {
                         const { error } = await supabase.from('profiles').update(updatePreview).eq('id', updatePatientId);
                         if (error) throw error;
+                        void logAuditEvent({
+                          action: 'CLINICAL_RECORD_UPDATED',
+                          entityType: 'profiles',
+                          entityId: updatePatientId,
+                          actorId: user?.id,
+                          actorEmail: user?.email,
+                          actorRole: user?.role || 'fisioterapeuta',
+                          metadata: {
+                            updated_fields: Object.keys(updatePreview),
+                            source: 'ToolsPage_OCR',
+                          },
+                        });
                         toast.success('Datos del paciente actualizados correctamente');
                         setShowUpdatePatientModal(false);
                         setUpdatePreview({});

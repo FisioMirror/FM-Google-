@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import type { ExerciseTrackingRule, MovementPattern } from '../data/exercisePresets';
+import {
+  MEDIAPIPE_POSE_CDN,
+  ensureMediaPipeLoaded,
+  getBestAvailableOfflineComplexity,
+  getDeviceDefaultComplexity,
+  warmMediaPipeCache,
+} from '../lib/mediaPipeCache';
 
 // MediaPipe Pose is loaded via CDN <script> tags in index.html, which exposes window.Pose.
 declare global {
@@ -1093,18 +1100,29 @@ export function usePoseDetection(options: UsePoseDetectionOptions = {}): UsePose
           syncCanvasToVideo();
         }
 
-        // 3) Initialize MediaPipe Pose if available
-        if (typeof window.Pose !== 'undefined') {
-          const pose = new window.Pose({
-            locateFile: (file: string) =>
-              `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}`,
-          });
+        // 3) Initialize MediaPipe Pose (supports CacheStorage offline assets + script recovery)
+        const preferredComplexity: 0 | 1 | 2 =
+          options.modelComplexity ?? getDeviceDefaultComplexity();
+        void warmMediaPipeCache({ modelComplexity: preferredComplexity });
 
-          // Complejidad adaptativa: heavy en equipos capaces, full en móvil.
-          // El landmark smoothing nativo se mantiene; el EMA manual se afina abajo.
-          const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
-          const mem = (typeof navigator !== 'undefined' && (navigator as any).deviceMemory) || 4;
-          const autoComplexity: 0 | 1 | 2 = options.modelComplexity ?? (cores >= 8 && mem >= 4 ? 2 : 1);
+        let PoseCtor: any = typeof window.Pose !== 'undefined' ? window.Pose : null;
+        if (!PoseCtor) {
+          try {
+            PoseCtor = await ensureMediaPipeLoaded();
+          } catch (mpErr) {
+            console.warn('MediaPipe Pose unavailable (likely first offline run), engaging biomechanical simulation:', mpErr);
+            startSimulationMode();
+            return;
+          }
+        }
+
+        if (!mounted) return;
+
+        if (PoseCtor) {
+          const autoComplexity = await getBestAvailableOfflineComplexity(preferredComplexity);
+          const pose = new PoseCtor({
+            locateFile: (file: string) => `${MEDIAPIPE_POSE_CDN}/${file}`,
+          });
 
           pose.setOptions({
             modelComplexity: autoComplexity,

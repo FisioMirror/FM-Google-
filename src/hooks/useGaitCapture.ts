@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+  MEDIAPIPE_POSE_CDN,
+  ensureMediaPipeLoaded,
+  getBestAvailableOfflineComplexity,
+  warmMediaPipeCache,
+} from '../lib/mediaPipeCache';
 
 export type GaitStatus = 'idle' | 'loading' | 'measuring' | 'error';
 
@@ -23,8 +29,6 @@ interface Landmark {
   z?: number;
   visibility?: number;
 }
-
-const MEDIAPIPE_POSE_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404';
 
 const EMPTY_LIVE: LiveGaitTelemetry = {
   leftRatio: null,
@@ -60,27 +64,8 @@ function avgAnchor(points: Array<Landmark | undefined>, fallback: Landmark): { x
 }
 
 async function ensureMediaPipePose(): Promise<any> {
-  if (typeof window === 'undefined') throw new Error('No window context');
-  if (window.Pose) return window.Pose;
-
-  await new Promise<void>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>('script[data-mp-pose="gait"]');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error('Failed loading MediaPipe Pose')), { once: true });
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = `${MEDIAPIPE_POSE_CDN}/pose.js`;
-    script.crossOrigin = 'anonymous';
-    script.dataset.mpPose = 'gait';
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Failed loading MediaPipe Pose'));
-    document.head.appendChild(script);
-  });
-
-  if (!window.Pose) throw new Error('MediaPipe Pose unavailable');
-  return window.Pose;
+  void warmMediaPipeCache({ modelComplexity: 1 });
+  return ensureMediaPipeLoaded();
 }
 
 function drawPlantarOverlay(
@@ -461,11 +446,12 @@ export function useGaitCapture() {
 
         if (!poseRef.current) {
           const PoseCtor = await ensureMediaPipePose();
+          const complexity = await getBestAvailableOfflineComplexity(1);
           const pose = new PoseCtor({
             locateFile: (file: string) => `${MEDIAPIPE_POSE_CDN}/${file}`,
           });
           pose.setOptions({
-            modelComplexity: 1,
+            modelComplexity: complexity,
             smoothLandmarks: true,
             enableSegmentation: false,
             minDetectionConfidence: 0.45,

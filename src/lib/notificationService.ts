@@ -1,6 +1,11 @@
 import { supabase } from './supabase';
 import { isValidUUID } from './utils';
 import { isDemoAccount } from './demoAuth';
+import {
+  dispatchRemoteWebPush,
+  isPushPreferenceEnabled,
+  showServiceWorkerNotification,
+} from './pushNotifications';
 
 export type NotificationType =
   | 'clinica'
@@ -189,6 +194,14 @@ export async function createNotification(params: CreateNotificationParams): Prom
     };
     const existing = readDemoNotifications();
     writeDemoNotifications([newNotif, ...existing], { action: 'insert', notification: newNotif });
+    if (typeof document !== 'undefined' && document.hidden && isPushPreferenceEnabled()) {
+      void showServiceWorkerNotification({
+        title: params.title,
+        body: params.message,
+        link: params.link || '/',
+        type: params.type,
+      });
+    }
     return true;
   }
 
@@ -206,6 +219,16 @@ export async function createNotification(params: CreateNotificationParams): Prom
       console.warn('Error inserting notification:', error);
       return false;
     }
+
+    // Enviar notificación Web Push real a los dispositivos suscritos del destinatario
+    void dispatchRemoteWebPush({
+      userId: params.userId,
+      title: params.title,
+      message: params.message,
+      link: params.link || '/',
+      type: params.type,
+    });
+
     return true;
   } catch (err) {
     console.warn('createNotification exception:', err);

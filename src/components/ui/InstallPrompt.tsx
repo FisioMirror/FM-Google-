@@ -135,3 +135,34 @@ export function InstallModal() {
     </>
   );
 }
+
+export function PWAInstallButton({ className = '' }: { className?: string }) {
+  const { isInstalled, isInstallable, openModal, triggerInstall } = useInstall();
+
+  if (isInstalled) {
+    return (
+      <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-semibold ${className}`}>
+        <Smartphone className="w-3.5 h-3.5" />
+        App instalada
+      </span>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (isInstallable) {
+          void triggerInstall();
+        } else {
+          openModal();
+        }
+      }}
+      className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition-all active:scale-95 ${className}`}
+    >
+      <Download className="w-4 h-4" />
+      Instalar FisioMirror (PWA)
+    </button>
+  );
+}
+

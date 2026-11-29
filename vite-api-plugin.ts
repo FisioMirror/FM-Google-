@@ -9,6 +9,9 @@ import processPasswordResetHandler from './api/process-password-reset.js';
 import transcribeAudioHandler from './api/transcribe-audio.js';
 import synthesizeSpeechHandler from './api/synthesize-speech.js';
 import sendVerificationEmailHandler from './api/send-verification-email.js';
+import pushSubscribeHandler from './api/push-subscribe.js';
+import pushSendHandler from './api/push-send.js';
+import { enforceRateLimit } from './api/_rateLimit.js';
 
 export function apiDevPlugin(): Plugin {
   return {
@@ -35,9 +38,9 @@ export function apiDevPlugin(): Plugin {
           },
         });
 
-        // Parse JSON body for POST/PUT requests
+        // Parse JSON body for POST/PUT/DELETE requests
         let body: any = {};
-        if (req.method === 'POST' || req.method === 'PUT') {
+        if (req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE') {
           try {
             const chunks: Uint8Array[] = [];
             for await (const chunk of req) {
@@ -56,6 +59,11 @@ export function apiDevPlugin(): Plugin {
           body,
           query: Object.fromEntries(url.searchParams.entries()),
         });
+
+        const endpointKey = pathname.replace(/^\/api\//, '').replace(/\/+$/, '') || 'default';
+        if (!(await enforceRateLimit(reqProxy as any, resProxy as any, endpointKey))) {
+          return;
+        }
 
         try {
           if (pathname === '/api/send-token-resend') {
@@ -96,6 +104,14 @@ export function apiDevPlugin(): Plugin {
           }
           if (pathname === '/api/send-verification-email') {
             await sendVerificationEmailHandler(reqProxy as any, resProxy as any);
+            return;
+          }
+          if (pathname === '/api/push-subscribe') {
+            await pushSubscribeHandler(reqProxy as any, resProxy as any);
+            return;
+          }
+          if (pathname === '/api/push-send') {
+            await pushSendHandler(reqProxy as any, resProxy as any);
             return;
           }
         } catch (err: any) {

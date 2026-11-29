@@ -13,6 +13,7 @@ import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/Dialog';
 import { Tooltip } from '../components/ui/Tooltip';
 import { currentLocale } from '../lib/format';
+import { logAuditEvent, logTokenCreated } from '../lib/auditService';
 import { useTranslation } from 'react-i18next';
 
 interface TokenRow {
@@ -118,6 +119,11 @@ export function TokenGeneratorPage() {
           token: randomSixDigits,
         }).select().single();
         if (!error && data) {
+          void logTokenCreated({
+            therapistId: user.id,
+            therapistEmail: user.email,
+            tokenId: String(data.id),
+          });
           toast.success(`Token ${randomSixDigits} generado con éxito`);
           loadTokens();
           return;
@@ -161,6 +167,14 @@ export function TokenGeneratorPage() {
     try {
       const { error } = await supabase.from('activation_tokens').delete().eq('id', id);
       if (error) throw error;
+      void logAuditEvent({
+        action: 'ACTIVATION_TOKEN_DELETED',
+        entityType: 'activation_tokens',
+        entityId: id,
+        actorId: user?.id || null,
+        actorEmail: user?.email || null,
+        actorRole: 'fisioterapeuta',
+      });
       toast.success('Token eliminado');
       loadTokens();
     } catch {

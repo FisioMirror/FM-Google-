@@ -1,3 +1,5 @@
+import { enforceRateLimit } from './_rateLimit.js';
+
 const DEFAULT_RESEND_KEY = process.env.RESEND_API_KEY || '';
 const DEFAULT_RESEND_FROM = "FisioMirror <notificaciones@fisiomirror.me>";
 const RESEND_ACCOUNT_OWNER = "fisiomirror@proton.me";
@@ -12,6 +14,10 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') {
     return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
+
+  if (!(await enforceRateLimit(req, res, 'send-token-resend'))) {
+    return;
   }
 
   try {

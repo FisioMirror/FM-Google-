@@ -13,6 +13,10 @@ export default defineConfig(({ mode }) => {
     'FISH_AUDIO_API_KEY',
     'FISH_AUDIO_MALE_VOICE_ID',
     'FISH_AUDIO_FEMALE_VOICE_ID',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'VAPID_PUBLIC_KEY',
+    'VAPID_PRIVATE_KEY',
+    'VAPID_SUBJECT',
   ]) {
     if (env[key] && !process.env[key]) {
       process.env[key] = env[key];
@@ -50,72 +54,25 @@ export default defineConfig(({ mode }) => {
     react(),
     apiDevPlugin(),
     VitePWA({
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       registerType: 'autoUpdate',
-      // Inyecta el service worker directamente en el HTML
-      injectRegister: 'inline',
+      // El registro se ejecuta de forma segura en src/main.tsx (evita fallos en proxies con redirect)
+      injectRegister: false,
       includeAssets: [
         'favicon.ico',
         '64x64.png',
         '192x192.png',
         '512x512.png',
       ],
-      workbox: {
-        // El minificador de workbox (terser) cuelga el cierre de rollup en este
-        // entorno (Unexpected early exit / renderChunk). El SW sin minificar
-        // pesa unos KB mas y funciona igual.
-        mode: 'development',
-        skipWaiting: true,
-        clientsClaim: true,
-        cleanupOutdatedCaches: true,
+      devOptions: {
+        enabled: true,
+        type: 'module',
+      },
+      injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-        runtimeCaching: [
-          // Datos de Supabase: primero red, luego caché (si no hay red)
-          {
-            urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'supabase-cache',
-              expiration: { maxEntries: 50, maxAgeSeconds: 86400 },
-            },
-          },
-          // Imágenes: primero caché, después red (rendimiento)
-          {
-            urlPattern: /\.(?:png|jpg|jpeg|svg|webp|ico)$/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'image-cache',
-              expiration: { maxEntries: 100, maxAgeSeconds: 604800 },
-            },
-          },
-          // Recursos estáticos: servir desde caché mientras se actualiza en segundo plano
-          {
-            urlPattern: /\.(?:js|css|woff2)$/i,
-            handler: 'StaleWhileRevalidate',
-            options: {
-              cacheName: 'static-resources',
-              expiration: { maxEntries: 50, maxAgeSeconds: 86400 },
-            },
-          },
-          // API genérica: primero red, si falla caché
-          {
-            urlPattern: /^https?.*\/api\/.*/i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'api-cache',
-              expiration: { maxEntries: 20, maxAgeSeconds: 300 },
-            },
-          },
-          // Páginas HTML: red primero, soporte offline
-          {
-            urlPattern: /\/$/,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'html-cache',
-              expiration: { maxEntries: 10, maxAgeSeconds: 3600 },
-            },
-          },
-        ],
       },
       manifest: {
         name: 'FisioMirror',
@@ -150,14 +107,14 @@ export default defineConfig(({ mode }) => {
             name: 'Iniciar ejercicio',
             short_name: 'Ejercicio',
             description: 'Ir directamente al modo espejo',
-            url: '/ejercicios',
+            url: '/exercises',
             icons: [{ src: '/192x192.png', sizes: '192x192', type: 'image/png' }],
           },
           {
             name: 'Asistente IA',
             short_name: 'Asistente',
             description: 'Hablar con el asistente de fisioterapia',
-            url: '/asistente',
+            url: '/ai-assistant',
             icons: [{ src: '/192x192.png', sizes: '192x192', type: 'image/png' }],
           },
         ],
@@ -168,13 +125,13 @@ export default defineConfig(({ mode }) => {
           { src: '/512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
         // Protocolo personalizado web+fisiomirror
-        protocol_handlers: [{ protocol: 'web+fisiomirror', url: '/%s' }],
+        protocol_handlers: [{ protocol: 'web+fisiomirror', url: '/?protocol=%s' }],
         // Tipos de archivo que la app puede abrir
         file_handlers: [
           {
-            action: '/',
+            action: '/?file-launch=1',
             accept: {
-              'application/pdf': '.pdf',
+              'application/pdf': ['.pdf'],
               'image/png': ['.png', '.jpg', '.jpeg', '.webp'],
               'audio/mpeg': ['.mp3', '.wav'],
               'video/mp4': ['.mp4', '.webm'],
@@ -183,9 +140,9 @@ export default defineConfig(({ mode }) => {
         ],
         // Comportamiento al lanzar la app (enfocar instancia existente)
         launch_handler: { client_mode: 'focus-existing' },
-        // Compartir contenido a la app
+        // Compartir contenido a la app (interceptado en /share-receive por sw.ts)
         share_target: {
-          action: '/',
+          action: '/share-receive',
           method: 'POST',
           enctype: 'multipart/form-data',
           params: {
@@ -206,13 +163,13 @@ export default defineConfig(({ mode }) => {
             name: 'Racha de ejercicios',
             tag: 'racha',
             ms_ac_template:
-              "<div class='widget'><h3>Racha actual</h3><p>3 días</p></div>",
+              "<div class='widget'><h3>Racha actual</h3><p>Racha activa en FisioMirror</p></div>",
           },
         ],
         // Panel lateral en Edge
         edge_side_panel: {},
         // Toma de notas
-        note_taking: { new_note_url: '/nueva-nota' },
+        note_taking: { new_note_url: '/tools?tab=notes' },
       },
     }),
   ],

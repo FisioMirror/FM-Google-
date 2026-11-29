@@ -2,6 +2,7 @@ import nodemailer from 'nodemailer';
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { getCleanSupabaseUrl, getCleanSupabaseKey } from './supabase-config.js';
+import { enforceRateLimit } from './_rateLimit.js';
 
 const SALT = 'fisiomirror-salt-2024';
 
@@ -28,6 +29,10 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') {
     return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
+
+  if (!(await enforceRateLimit(req, res, 'process-password-reset'))) {
+    return;
   }
 
   try {

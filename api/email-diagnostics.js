@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import { createClient } from '@supabase/supabase-js';
 import { getCleanSupabaseUrl, getCleanSupabaseKey } from './supabase-config.js';
+import { enforceRateLimit } from './_rateLimit.js';
 
 const DEFAULT_RESEND_KEY = process.env.RESEND_API_KEY || '';
 
@@ -10,6 +11,10 @@ export default async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     return res.status(200).end();
+  }
+
+  if (!(await enforceRateLimit(req, res, 'email-diagnostics'))) {
+    return;
   }
 
   const results = {

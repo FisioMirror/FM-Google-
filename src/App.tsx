@@ -14,6 +14,7 @@ import { NotificationProvider } from './context/NotificationContext';
 import { ToastProvider } from './components/ui/ToastProvider';
 import { InstallProvider } from './lib/installContext';
 import { InstallModal } from './components/ui/InstallPrompt';
+import { PWAIntegrationHandler } from './components/PWAIntegrationHandler';
 import { ScrollToTop } from './components/ScrollToTop';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProtectedRoute } from './components/ProtectedRoute';
@@ -23,6 +24,9 @@ import { useAuthStore } from './stores/authStore';
 import { OnboardingTour } from './components/OnboardingTour';
 import { hasCompletedOnboarding } from './hooks/useGamification';
 import type { CharacterRole } from './types/character.types';
+import { initOfflineSync, OFFLINE_SYNCED_EVENT } from './lib/offlineSync';
+import { warmMediaPipeCache } from './lib/mediaPipeCache';
+import { useToast } from './components/ui/toastApi';
 
 function lazyPage<T extends React.ComponentType<any>>(
   factory: () => Promise<any>,
@@ -143,6 +147,7 @@ function AppRoutes() {
 
   return (
     <>
+    <PWAIntegrationHandler />
     {showOnboarding && user && (
       <OnboardingTour
         role={onboardingRole}
@@ -222,6 +227,34 @@ function RoleRedirect() {
 
 function Router() {
   const initialized = useAuthStore((s) => s.initialized);
+  const toast = useToast();
+
+  useEffect(() => {
+    const cleanupSync = initOfflineSync();
+    const onSynced = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ synced?: number }>).detail;
+      const synced = detail?.synced ?? 0;
+      if (synced > 0) {
+        toast.success(
+          synced === 1
+            ? '1 registro pendiente sincronizado con la nube.'
+            : `${synced} registros pendientes sincronizados con la nube.`
+        );
+      }
+    };
+    window.addEventListener(OFFLINE_SYNCED_EVENT, onSynced);
+
+    // Pre-warm MediaPipe Pose runtime + TFLite model quietly on idle when online
+    const warmTimer = window.setTimeout(() => {
+      void warmMediaPipeCache();
+    }, 3500);
+
+    return () => {
+      window.clearTimeout(warmTimer);
+      window.removeEventListener(OFFLINE_SYNCED_EVENT, onSynced);
+      cleanupSync();
+    };
+  }, [toast]);
 
   // Responsive splash screen: quickly shows for 300ms on first session load
   // and does not block subsequent route loads or app initialization.

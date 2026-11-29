@@ -12,6 +12,11 @@ import {
   deleteNotification as apiDeleteNotification,
   playNotificationSound,
 } from '../lib/notificationService';
+import {
+  isPushPreferenceEnabled,
+  showServiceWorkerNotification,
+  syncAppBadge,
+} from '../lib/pushNotifications';
 import { useToast } from '../components/ui/toastApi';
 
 export type NotificationFilter = 'todas' | 'no_leidas' | 'clinica' | 'seguridad';
@@ -47,6 +52,7 @@ let lastToastKey: string | null = null;
 let lastToastAt = 0;
 
 function notifyStateListeners() {
+  syncAppBadge(sharedState.unreadCount);
   stateListeners.forEach((fn) => fn(sharedState));
 }
 
@@ -223,6 +229,22 @@ function startSubscription(uid: string) {
             lastToastKey = toastKey;
             lastToastAt = Date.now();
             firstToast(newNotif.title, newNotif.message);
+          }
+
+          // Notificación nativa del sistema si la pestaña está en segundo plano
+          if (
+            typeof document !== 'undefined' &&
+            document.hidden &&
+            isPushPreferenceEnabled() &&
+            !alreadyShown
+          ) {
+            void showServiceWorkerNotification({
+              title: newNotif.title,
+              body: newNotif.message,
+              link: newNotif.link || '/',
+              type: newNotif.type,
+              tag: `fisiomirror-rt-${newNotif.id}`,
+            });
           }
         } else if (payload.eventType === 'UPDATE') {
           const updated = payload.new as AppNotification;

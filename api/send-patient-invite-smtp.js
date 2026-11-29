@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import { createClient } from '@supabase/supabase-js';
 import { getCleanSupabaseUrl, getCleanSupabaseKey } from './supabase-config.js';
+import { enforceRateLimit } from './_rateLimit.js';
 
 export default async function handler(req, res) {
   if (req.method === 'OPTIONS') {
@@ -12,6 +13,10 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') {
     return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
+
+  if (!(await enforceRateLimit(req, res, 'send-patient-invite-smtp'))) {
+    return;
   }
 
   const {

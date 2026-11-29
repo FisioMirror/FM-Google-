@@ -1,3 +1,5 @@
+import { enforceRateLimit } from './_rateLimit.js';
+
 // In-memory LRU cache for synthesized audio clips to ensure ultra-fast (<5ms) repeat speech
 const audioCache = new Map();
 const MAX_CACHE_ITEMS = 80;
@@ -8,6 +10,10 @@ export default async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     return res.status(200).end();
+  }
+
+  if (!(await enforceRateLimit(req, res, 'synthesize-speech'))) {
+    return;
   }
 
   const rawText = (req.method === 'POST' ? req.body?.text : req.query?.text) || '';
